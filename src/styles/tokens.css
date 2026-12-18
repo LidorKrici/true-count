@@ -1,0 +1,207 @@
+/*
+  Scene: someone practising at night, phone or laptop, the felt lit like a pit
+  lamp over a table in a dark room. The room is cool ink, close to black; the
+  only colour comes from the felt, the lamp (gold) and the count (green, red).
+*/
+:root {
+  color-scheme: dark;
+
+  --bg: oklch(0.125 0.008 265);
+  /* Surfaces are tinted glass over the live background. */
+  --surface: oklch(0.2 0.01 265 / 0.55);
+  --raised: oklch(0.26 0.012 265 / 0.7);
+  --solid: oklch(0.17 0.009 265);
+  --line: oklch(0.9 0.01 265 / 0.09);
+  --line-strong: oklch(0.9 0.01 265 / 0.2);
+  --glass-blur: blur(22px) saturate(150%);
+  --glass-edge: inset 0 1px 0 oklch(1 0 0 / 0.07), inset 0 0 0 1px oklch(1 0 0 / 0.06);
+
+  --text: oklch(0.955 0.012 95);
+  --text-2: oklch(0.82 0.01 262);
+  --text-3: oklch(0.68 0.011 262);
+
+  /* One accent: lamp amber. Flat, never metallic. */
+  --accent: oklch(0.83 0.145 84);
+  --accent-hi: oklch(0.88 0.13 88);
+  --accent-ink: oklch(0.2 0.04 84);
+  --accent-wash: oklch(0.83 0.145 84 / 0.13);
+  --accent-glow: 0 0 18px oklch(0.83 0.145 84 / 0.55), 0 0 48px oklch(0.83 0.145 84 / 0.25);
+  --pos-glow: 0 0 14px oklch(0.82 0.15 158 / 0.7), 0 0 36px oklch(0.82 0.15 158 / 0.35);
+  --neg-glow: 0 0 14px oklch(0.72 0.17 25 / 0.7), 0 0 36px oklch(0.72 0.17 25 / 0.35);
+  --suit-red: oklch(0.66 0.2 27);
+  --suit-black: oklch(0.95 0.012 95);
+
+  /* Sign colours for the count, also used for right and wrong. */
+  --pos: oklch(0.82 0.15 158);
+  --pos-wash: oklch(0.82 0.15 158 / 0.14);
+  --neg: oklch(0.72 0.17 25);
+  --neg-wash: oklch(0.72 0.17 25 / 0.15);
+
+  --felt-hi: oklch(0.43 0.09 157);
+  --felt: oklch(0.335 0.072 160);
+  --felt-lo: oklch(0.2 0.04 166);
+  --felt-print: oklch(0.86 0.09 120 / 0.5);
+
+  --stock: oklch(0.975 0.01 95);
+  --stock-edge: oklch(0.86 0.012 95);
+  --pip-red: oklch(0.55 0.215 27);
+  --pip-black: oklch(0.21 0.012 260);
+  --back: oklch(0.4 0.14 22);
+  --back-hi: oklch(0.5 0.15 24);
+
+  --font: 'IBM Plex Sans', 'IBM Plex Sans Hebrew', system-ui, sans-serif;
+  /* Casino signage: condensed and loud in Latin; in Hebrew a black grotesk (see :lang(he) below). */
+  --display: 'Big Shoulders Display Variable', 'Heebo Variable', 'IBM Plex Sans Hebrew', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', monospace;
+
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+
+  --z-nav: 10;
+  --z-sticky: 20;
+  --z-sheet: 40;
+  --z-toast: 50;
+
+  --nav-h: 60px;
+  --rail-w: 232px;
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  background: var(--bg);
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 1rem;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overscroll-behavior-y: none;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+/* Display headings: the signage face, big and tight. */
+h1,
+.display {
+  font-family: var(--display);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.005em;
+  line-height: 0.92;
+}
+
+/* Hebrew has no condensed face worth shouting in, so it gets a heavy grotesk, set tight. */
+:lang(he) {
+  --display: 'Heebo Variable', 'IBM Plex Sans Hebrew', sans-serif;
+}
+
+:lang(he) h1,
+:lang(he) .display {
+  font-weight: 850;
+  line-height: 0.95;
+  letter-spacing: -0.025em;
+}
+
+:lang(he) h2,
+:lang(he) h3 {
+  letter-spacing: 0;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+a {
+  color: inherit;
+}
+
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* Numbers always read left to right, signs included, even inside Hebrew. */
+.num {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline-block;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}

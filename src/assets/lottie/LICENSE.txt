@@ -1,0 +1,6 @@
+Animations from LottieFiles, free animations under the Lottie Simple License
+(https://lottiefiles.com/page/license), which allows commercial use.
+
+confetti.json  https://lottiefiles.com/free-animation/confetti-on-transparent-background-ajhx1TPBa7
+coins.json     https://lottiefiles.com/free-animation/coins-blow-effect-2YdQmUbuTz
+trophy.json    https://lottiefiles.com/free-animation/trophy-Df5ceACNQc

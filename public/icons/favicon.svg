@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#f2b950"/>
+  <rect x="9" y="12" width="46" height="40" rx="7" fill="#26200f" fill-opacity="0.12"/>
+  <text x="32" y="43" text-anchor="middle" font-family="IBM Plex Mono, ui-monospace, monospace" font-weight="600" font-size="29" letter-spacing="-2" fill="#2a2210">+1</text>
+</svg>

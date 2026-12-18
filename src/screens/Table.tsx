@@ -1,0 +1,863 @@
+import {
+  ArrowCounterClockwiseIcon,
+  ArrowsSplitIcon,
+  EyeIcon,
+  EyeSlashIcon,
+  FlagIcon,
+  GearSixIcon,
+  GridFourIcon,
+  HandPalmIcon,
+  PlusIcon,
+  SpeakerHighIcon,
+  SpeakerSlashIcon,
+} from '@phosphor-icons/react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { betUnits, estimateDecksLeft, trueCount, trueCountExact } from '../engine/counting';
+import { bestPlay, shouldInsure, type Deviation } from '../engine/deviations';
+import {
+  act,
+  cardsRemaining,
+  clearTable,
+  deal,
+  dealerStep,
+  insuranceCost,
+  insure,
+  newGame,
+  options,
+  shuffleShoe,
+  type GameState,
+  type Outcome,
+  type PlayerHand,
+  type TableCard,
+} from '../engine/game';
+import { handValue } from '../engine/hand';
+import { basicStrategy, type Action } from '../engine/strategy';
+import { useT } from '../i18n';
+import { fill, money, percent, signed, signedMoney } from '../lib/format';
+import { gsap, reducedMotion, useGSAP } from '../lib/motion';
+import { START_BANKROLL, useProgress } from '../state/progress';
+import { SPEED_FACTOR, useSettings } from '../state/settings';
+import { burst, useDrawIn } from '../fx/effects';
+import { sfx } from '../fx/sound';
+import { celebrate } from '../fx/lottie';
+import { Box3D } from '../ui/Box3D';
+import { Card3D } from '../ui/Card3D';
+import { CardBack } from '../ui/CardFace';
+import { NumberPad, Sheet, Verdict } from '../ui/kit';
+import { Chip, ChipStack3D, Tally, toChips } from '../ui/pieces';
+import { Stage } from '../ui/Stage';
+import { ChartSheet } from './Chart';
+import { TableSettings } from './TableSettings';
+
+const W = 640;
+const H = 660;
+const VIEW = 560;
+const TILT = 32;
+const SHOE = { x: 562, y: 92 };
+const TRAY = { x: 78, y: 92 };
+const DEALER_Y = 164;
+const HAND_Y = 452;
+const BET_Y = 596;
+const STAGGER = 0.2;
+const TRAVEL = 0.62;
+const RACK = [25, 100, 500] as const;
+
+const HAND_X: Record<number, number[]> = {
+  1: [320],
+  2: [204, 436],
+  3: [124, 320, 516],
+  4: [90, 243, 397, 550],
+};
+const HAND_W: Record<number, number> = { 1: 112, 2: 100, 3: 84, 4: 72 };
+
+function playerSlot(cx: number, w: number, i: number, n: number, sideways: boolean) {
+  const dx = w * 0.3;
+  const dy = w * 0.2;
+  const x = cx + (i - (n - 1) / 2) * dx;
+  const y = HAND_Y - i * dy + ((n - 1) * dy) / 2;
+  // A doubled card is laid across the hand, the way dealers mark a double.
+  return sideways ? { x: cx, y: y - w * 0.42, rot: 90 } : { x, y, rot: 0 };
+}
+
+function dealerSlot(i: number, n: number) {
+  const w = 100;
+  return { x: 320 + (i - (n - 1) / 2) * w * 0.74, y: DEALER_Y, w };
+}
+
+interface Feedback {
+  ok: boolean;
+  text: string;
+  detail?: string;
+}
+
+interface CheckState {
+  stage: 'rc' | 'rc-done' | 'tc' | 'tc-done';
+  rcGuess?: number;
+  tcGuess?: number;
+  beforeShuffle: boolean;
+}
+
+interface Session {
+  hands: number;
+  plays: number;
+  right: number;
+  checks: number;
+  checksRight: number;
+  net: number;
+}
+
+/** Each play has its own coin: the colour and glyph a player learns to hit without reading. */
+const ACTION_GLYPH: Record<Action, ReactNode> = {
+  H: <PlusIcon weight="bold" />,
+  S: <HandPalmIcon weight="fill" />,
+  D: <span className="action-glyph">2×</span>,
+  P: <ArrowsSplitIcon weight="bold" />,
+  R: <FlagIcon weight="fill" />,
+};
+const ACTION_ORDER: Action[] = ['R', 'D', 'H', 'S', 'P'];
+
+const OUTCOME_TONE: Record<Outcome, 'pos' | 'neg' | 'flat'> = {
+  blackjack: 'pos',
+  win: 'pos',
+  push: 'flat',
+  lose: 'neg',
+  bust: 'neg',
+  surrender: 'neg',
+};
+
+/** A small sign standing upright on the felt, facing the camera. */
+function Billboard({ x, y, tone = 'flat', children }: { x: number; y: number; tone?: 'pos' | 'neg' | 'flat' | 'quiet'; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useGSAP(
+    () => {
+      if (reducedMotion()) return;
+      gsap.from(ref.current!.firstElementChild, { scale: 0.86, opacity: 0, y: 8, duration: 0.24, ease: 'ui' });
+    },
+    { scope: ref },
+  );
+  return (
+    <div ref={ref} className="billboard" style={{ left: x, top: y }}>
+      <span className="billboard-face" data-tone={tone}>
+        {children}
+      </span>
+    </div>
+  );
+}
+
+/*
+  The padded rail around the player side of the table: the lower half of an
+  ellipse, built from stacked layers so it has real height on the tilted stage.
+*/
+const RAIL = { cx: 320, cy: 300, rx: 432, ry: 362, width: 44 };
+const railArc = (grow: number, sweep: 0 | 1, from: 'left' | 'right') => {
+  const rx = RAIL.rx + grow;
+  const ry = RAIL.ry + grow;
+  const l = RAIL.cx - rx;
+  const r = RAIL.cx + rx;
+  return from === 'left' ? `M ${l} ${RAIL.cy} A ${rx} ${ry} 0 0 ${sweep} ${r} ${RAIL.cy}` : `L ${r} ${RAIL.cy} A ${rx} ${ry} 0 0 ${sweep} ${l} ${RAIL.cy}`;
+};
+const RAIL_BAND = `${railArc(RAIL.width, 0, 'left')} ${railArc(0, 1, 'right')} Z`;
+// Above the curve the rail runs straight up the sides, so the table reads as one U-shaped piece.
+const SIDE_TOP = -320;
+const railSide = (x0: number, x1: number) => `M ${x0} ${SIDE_TOP} L ${x1} ${SIDE_TOP} L ${x1} ${RAIL.cy} L ${x0} ${RAIL.cy} Z`;
+const RAIL_L = RAIL.cx - RAIL.rx - RAIL.width;
+const RAIL_R = RAIL.cx + RAIL.rx + RAIL.width;
+const RAIL_SIDES = `${railSide(RAIL_L, RAIL.cx - RAIL.rx)} ${railSide(RAIL.cx + RAIL.rx, RAIL_R)}`;
+const sideLine = (inset: number) => `M ${RAIL_L + inset} ${SIDE_TOP} L ${RAIL_L + inset} ${RAIL.cy} M ${RAIL_R - inset} ${SIDE_TOP} L ${RAIL_R - inset} ${RAIL.cy}`;
+const OUTSIDE = `M -700 ${SIDE_TOP} L ${RAIL_L} ${SIDE_TOP} L ${RAIL_L} ${RAIL.cy} L -700 ${RAIL.cy} Z M ${RAIL_R} ${SIDE_TOP} L 1340 ${SIDE_TOP} L 1340 ${RAIL.cy} L ${RAIL_R} ${RAIL.cy} Z M -700 ${RAIL.cy} L ${RAIL.cx - RAIL.rx - RAIL.width} ${RAIL.cy} A ${RAIL.rx + RAIL.width} ${RAIL.ry + RAIL.width} 0 0 0 ${RAIL.cx + RAIL.rx + RAIL.width} ${RAIL.cy} L 1340 ${RAIL.cy} L 1340 1400 L -700 1400 Z`;
+
+function TableRail() {
+  return (
+    <>
+      <svg className="rail rail-floor" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+        <path d={OUTSIDE} />
+      </svg>
+      {[2, 6, 10].map((z) => (
+        <svg key={z} className="rail rail-side" viewBox={`0 0 ${W} ${H}`} style={{ transform: `translateZ(${z}px)` }} aria-hidden="true">
+          <path d={`${RAIL_BAND} ${RAIL_SIDES}`} />
+        </svg>
+      ))}
+      <svg className="rail rail-top" viewBox={`0 0 ${W} ${H}`} style={{ transform: 'translateZ(14px)' }} aria-hidden="true">
+        <defs>
+          {/* Real leather grain (Poly Haven, CC0), shaded by the lamp above the table. */}
+          <pattern id="leather-grain" patternUnits="userSpaceOnUse" width="150" height="150">
+            <image href={`${import.meta.env.BASE_URL}tex/leather.jpg`} width="150" height="150" />
+          </pattern>
+          <radialGradient id="leather" cx="50%" cy="30%" r="80%">
+            <stop offset="0%" stopColor="oklch(0.08 0.02 40)" stopOpacity="0.15" />
+            <stop offset="55%" stopColor="oklch(0.08 0.02 40)" stopOpacity="0.5" />
+            <stop offset="100%" stopColor="oklch(0.06 0.02 40)" stopOpacity="0.82" />
+          </radialGradient>
+        </defs>
+        <path d={`${RAIL_BAND} ${RAIL_SIDES}`} fill="oklch(0.22 0.03 45)" />
+        <path d={`${RAIL_BAND} ${RAIL_SIDES}`} fill="url(#leather-grain)" />
+        <path d={`${RAIL_BAND} ${RAIL_SIDES}`} fill="url(#leather)" />
+        <path className="rail-stitch" d={`${railArc(RAIL.width * 0.5, 0, 'left')} ${sideLine(RAIL.width * 0.5)}`} />
+        <path className="rail-shine" d={`${railArc(RAIL.width * 0.22, 0, 'left')} ${sideLine(RAIL.width * 0.78)}`} />
+      </svg>
+    </>
+  );
+}
+
+/** The dealer's chip rack: columns of chips seen edge-on. */
+function ChipRack() {
+  const columns = ['5', '5', '25', '25', '25', '100', '100', '500'];
+  return (
+    <Box3D x={320} y={36} w={250} d={48} h={12} className="rack" top={<div className="rack-top">{columns.map((v, i) => <i key={i} data-v={v} />)}</div>} />
+  );
+}
+
+function FeltPrint({ hands, h17, bjPays }: { hands: number; h17: boolean; bjPays: number }) {
+  const circles = HAND_X[Math.max(1, hands)];
+  const r = hands >= 3 ? 30 : 38;
+  const ref = useDrawIn('.felt-ring, .felt-line');
+  return (
+    <svg ref={ref as React.Ref<SVGSVGElement>} className="felt-print" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+      <defs>
+        <path id="arc-pays" d="M 92 368 Q 320 280 548 368" />
+        <path id="arc-rule" d="M 124 398 Q 320 316 516 398" />
+      </defs>
+      <text className="felt-text felt-text-lg">
+        <textPath href="#arc-pays" startOffset="50%" textAnchor="middle">
+          {bjPays === 1.5 ? 'BLACKJACK PAYS 3 TO 2' : 'BLACKJACK PAYS 6 TO 5'}
+        </textPath>
+      </text>
+      <text className="felt-text">
+        <textPath href="#arc-rule" startOffset="50%" textAnchor="middle">
+          {h17 ? 'DEALER MUST HIT SOFT 17' : 'DEALER MUST STAND ON ALL 17s'}
+        </textPath>
+      </text>
+      <path className="felt-line" d="M 60 430 Q 320 560 580 430" />
+      {circles.map((cx) => (
+        <circle key={cx} className="felt-ring" cx={cx} cy={BET_Y} r={r} />
+      ))}
+    </svg>
+  );
+}
+
+export function Table() {
+  const t = useT();
+  const rules = useSettings((s) => s.rules);
+  const trainer = useSettings((s) => s.trainer);
+  const progress = useProgress;
+  const f = SPEED_FACTOR[trainer.speed];
+
+  const [game, setGame] = useState<GameState>(() => newGame(rules, { bankroll: progress.getState().bankroll }));
+  const [bet, setBet] = useState<number[]>([]);
+  const lastBet = useRef<number[]>([]);
+  const [locked, setLocked] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [shuffling, setShuffling] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [check, setCheck] = useState<CheckState | null>(null);
+  const [peek, setPeek] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [chartOpen, setChartOpen] = useState(false);
+  const [session, setSession] = useState<Session>({ hands: 0, plays: 0, right: 0, checks: 0, checksRight: 0, net: 0 });
+
+  const plane = useRef<HTMLDivElement>(null);
+  // Room for the header, status line, controls and, on phones, the tab bar.
+  const wide = typeof window !== 'undefined' && window.innerWidth >= 900;
+  const stageReserve = wide ? 318 : 280;
+  const sound = useSettings((s) => s.sound);
+  const setSound = useSettings((s) => s.setSound);
+  const lockTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const peekTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const recorded = useRef(0);
+  const sinceCheck = useRef(0);
+  const rulesRef = useRef(rules);
+
+  const left = cardsRemaining(game);
+  const tcNow = trueCount(game.runningCount, left);
+  const betTotal = bet.reduce((a, b) => a + b, 0);
+  const opts = options(game);
+  const modal = settingsOpen || chartOpen || check !== null;
+
+  // A change of rules means a different game: start a fresh shoe.
+  useEffect(() => {
+    if (rulesRef.current === rules) return;
+    rulesRef.current = rules;
+    setGame(newGame(rules, { bankroll: progress.getState().bankroll }));
+    setBet([]);
+    setFeedback(null);
+    sinceCheck.current = 0;
+  }, [rules, progress]);
+
+  useEffect(() => () => {
+    clearTimeout(lockTimer.current);
+    clearTimeout(peekTimer.current);
+  }, []);
+
+  const lockFor = (ms: number) => {
+    setLocked(true);
+    clearTimeout(lockTimer.current);
+    lockTimer.current = setTimeout(() => setLocked(false), reducedMotion() ? 120 : ms);
+  };
+
+  /** Move to a new state and hold input until its cards have landed. */
+  const apply = (next: GameState, prev: GameState = game) => {
+    const fresh = [...next.dealer, ...next.hands.flatMap((h) => h.cards)].filter((c) => c.id >= next.batchStart).length;
+    const flipped = prev.dealer[1] && !prev.dealer[1].faceUp && next.dealer[1]?.faceUp && fresh === 0;
+    setGame(next);
+    if (fresh > 0) lockFor(((fresh - 1) * STAGGER + TRAVEL) * f * 1000 + 90);
+    else if (flipped) lockFor(560 * f);
+  };
+
+  // The dealer plays one visible step at a time.
+  useEffect(() => {
+    if (game.phase !== 'dealer' || locked) return;
+    const id = setTimeout(() => apply(dealerStep(game)), 340 * f);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game, locked]);
+
+  // Book-keeping once a round is settled and the cards have stopped moving.
+  useEffect(() => {
+    if (game.phase !== 'settled' || locked || recorded.current === game.round) return;
+    recorded.current = game.round;
+    progress.getState().recordRound(game.lastNet, game.bankroll);
+    // A natural deserves a fuss: chips fly out of the winning hand.
+    if (game.hands.some((h) => h.outcome === 'blackjack')) {
+      sfx.blackjack();
+      const sign = plane.current?.querySelector('.billboard-face[data-tone="pos"]')?.getBoundingClientRect();
+      if (sign) {
+        burst(sign.left + sign.width / 2, sign.top + sign.height / 2, { count: 34 });
+        celebrate('coins', { x: sign.left + sign.width / 2, y: sign.top, size: 340 });
+      }
+      celebrate('confetti');
+    } else if (game.lastNet > 0) {
+      sfx.win();
+      const sign = plane.current?.querySelector('.billboard-face[data-tone="pos"]')?.getBoundingClientRect();
+      if (sign) {
+        burst(sign.left + sign.width / 2, sign.top + sign.height / 2, { count: 10, power: 0.6 });
+        celebrate('coins', { x: sign.left + sign.width / 2, y: sign.top, size: 240 });
+      }
+    } else if (game.lastNet < 0) {
+      sfx.lose();
+    }
+    setSession((s) => ({ ...s, hands: s.hands + 1, net: s.net + game.lastNet }));
+    sinceCheck.current++;
+    const due =
+      trainer.countCheck === 'round' ||
+      (trainer.countCheck === 'three' && sinceCheck.current >= 3) ||
+      (trainer.countCheck !== 'off' && game.needsShuffle);
+    if (due) {
+      sinceCheck.current = 0;
+      const id = setTimeout(() => setCheck({ stage: 'rc', beforeShuffle: game.needsShuffle }), 700);
+      return () => clearTimeout(id);
+    }
+  }, [game, locked, trainer.countCheck, progress]);
+
+  const fresh = useMemo(() => {
+    const ids = [...game.dealer, ...game.hands.flatMap((h) => h.cards)]
+      .filter((c) => c.id >= game.batchStart)
+      .map((c) => c.id)
+      .sort((a, b) => a - b);
+    return new Map(ids.map((id, i) => [id, i]));
+  }, [game]);
+  const delayOf = (c: TableCard) => (fresh.get(c.id) ?? 0) * STAGGER * f;
+
+  const { contextSafe } = useGSAP({ scope: plane });
+
+  const finishClear = (settled: GameState) => {
+    const next = clearTable(settled);
+    setClearing(false);
+    const again = lastBet.current.reduce((a, b) => a + b, 0);
+    setBet(again > 0 && again <= next.bankroll ? lastBet.current : []);
+    if (!next.needsShuffle) {
+      setGame(next);
+      return;
+    }
+    setGame(next);
+    setShuffling(true);
+    setTimeout(
+      () => {
+        setGame((g) => shuffleShoe(g));
+        setShuffling(false);
+        sinceCheck.current = 0;
+      },
+      reducedMotion() ? 500 : 1500,
+    );
+  };
+
+  /** Sweep the finished round into the discard tray, then open betting. */
+  const clearRound = contextSafe(() => {
+    if (clearing || game.phase !== 'settled') return;
+    setClearing(true);
+    setFeedback(null);
+    const settled = game;
+    const cards = gsap.utils.toArray<HTMLElement>('[data-card]', plane.current);
+    if (!cards.length || reducedMotion()) {
+      setTimeout(() => finishClear(settled), 140);
+      return;
+    }
+    const lift = settled.pos * 0.27 + 10;
+    const tl = gsap.timeline({ onComplete: () => finishClear(settled) });
+    cards.forEach((el, i) => {
+      const at = i * 0.035 * f;
+      tl.to(el, { x: TRAY.x, y: TRAY.y, duration: 0.44 * f, ease: 'power2.inOut' }, at)
+        .to(el.querySelector('.c3-body'), { rotationY: 180, rotationZ: 0, z: lift, duration: 0.44 * f, ease: 'power2.inOut' }, at)
+        .to(el.querySelector('.c3-shadow'), { opacity: 0, duration: 0.18 }, at);
+    });
+  });
+
+  const addChip = (v: number) => {
+    if (game.phase !== 'bet' || shuffling) return;
+    if (betTotal + v > Math.min(rules.maxBet, game.bankroll)) return;
+    setBet((b) => [...b, v]);
+  };
+
+  const startRound = () => {
+    if (game.phase !== 'bet' || shuffling || locked || betTotal < rules.minBet) return;
+    lastBet.current = bet;
+    const tcBefore = trueCount(game.runningCount, left);
+    const next = deal(game, betTotal);
+    if (next === game) return;
+    if (trainer.coach === 'index') {
+      const want = betUnits(tcBefore) * rules.minBet;
+      setFeedback(
+        betTotal === want
+          ? null
+          : {
+              ok: false,
+              text: fill(t.table.coach.betNote, { tc: signed(tcBefore), units: betUnits(tcBefore), amount: money(want) }),
+            },
+      );
+    } else {
+      setFeedback(null);
+    }
+    apply(next);
+  };
+
+  const describe = (hand: PlayerHand): string => {
+    const v = handValue(hand.cards);
+    return v.soft ? fill(t.table.soft, { n: v.total }) : String(v.total);
+  };
+
+  const upLabel = (g: GameState) => (g.dealer[0].rank === 'A' ? t.table.ace : g.dealer[0].rank);
+
+  const play = (a: Action) => {
+    if (locked || modal || game.phase !== 'player') return;
+    if ((a === 'D' && !opts.canDouble) || (a === 'P' && !opts.canSplit) || (a === 'R' && !opts.canSurrender)) return;
+    const hand = game.hands[game.active];
+    if (trainer.coach !== 'off') {
+      const up = game.dealer[0].rank;
+      const book = basicStrategy(hand.cards, up, rules, opts);
+      const best: { action: Action; deviation?: Deviation } =
+        trainer.coach === 'index' ? bestPlay(hand.cards, up, rules, opts, tcNow) : { action: book };
+      const ok = best.action === a;
+      progress.getState().recordDecision(ok);
+      setSession((s) => ({ ...s, plays: s.plays + 1, right: s.right + (ok ? 1 : 0) }));
+      const where = { hand: describe(hand), up: upLabel(game), play: t.actions[best.action], tc: signed(tcNow) };
+      setFeedback({
+        ok,
+        text: fill(ok ? t.table.coach.right : t.table.coach.wrong, where),
+        detail: best.deviation
+          ? fill(t.table.coach.index, where)
+          : ok
+            ? undefined
+            : fill(t.table.coach.spot, where),
+      });
+    }
+    apply(act(game, a));
+  };
+
+  const decideInsurance = (take: boolean) => {
+    if (locked || game.phase !== 'insurance') return;
+    if (trainer.coach !== 'off') {
+      const right = trainer.coach === 'index' ? shouldInsure(tcNow) : false;
+      const ok = right === take;
+      progress.getState().recordDecision(ok);
+      setSession((s) => ({ ...s, plays: s.plays + 1, right: s.right + (ok ? 1 : 0) }));
+      setFeedback({
+        ok,
+        text: right ? t.table.coach.insTake : t.table.coach.insSkip,
+        detail: trainer.coach === 'index' ? fill(t.table.coach.insIndex, { tc: signed(tcNow) }) : undefined,
+      });
+    }
+    apply(insure(game, take));
+  };
+
+  const rebuy = () => {
+    progress.getState().rebuy();
+    setGame((g) => ({ ...g, bankroll: START_BANKROLL }));
+  };
+
+  const showCount = () => {
+    setPeek(true);
+    clearTimeout(peekTimer.current);
+    peekTimer.current = setTimeout(() => setPeek(false), 2600);
+  };
+
+  // Keyboard: the same keys a table-games player would expect.
+  const keys = useRef({ play, startRound, clearRound, addChip, decideInsurance });
+  keys.current = { play, startRound, clearRound, addChip, decideInsurance };
+  const phaseRef = useRef({ phase: game.phase, modal });
+  phaseRef.current = { phase: game.phase, modal };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (phaseRef.current.modal || e.metaKey || e.ctrlKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      const phase = phaseRef.current.phase;
+      const map: Record<string, Action> = { h: 'H', s: 'S', d: 'D', p: 'P', r: 'R' };
+      if (phase === 'player' && map[k]) keys.current.play(map[k]);
+      else if (phase === 'insurance' && (k === 'y' || k === 'n')) keys.current.decideInsurance(k === 'y');
+      else if (phase === 'bet' && ['1', '2', '3'].includes(k)) keys.current.addChip(RACK[Number(k) - 1]);
+      else if (k === ' ' || k === 'enter') {
+        if ((e.target as HTMLElement).closest('button, a, input')) return;
+        if (phase === 'bet') keys.current.startRound();
+        else if (phase === 'settled') keys.current.clearRound();
+      } else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // ---- Count check ----
+  const exactTc = Math.floor(trueCountExact(game.runningCount, left));
+  const submitCheck = (value: number) => {
+    if (!check) return;
+    if (check.stage === 'rc') {
+      const ok = value === game.runningCount;
+      if (!trainer.askTrue) {
+        progress.getState().recordCountCheck(ok);
+        setSession((s) => ({ ...s, checks: s.checks + 1, checksRight: s.checksRight + (ok ? 1 : 0) }));
+      }
+      setCheck({ ...check, stage: 'rc-done', rcGuess: value });
+    } else if (check.stage === 'tc') {
+      const ok = (value === tcNow || value === exactTc) && check.rcGuess === game.runningCount;
+      progress.getState().recordCountCheck(ok);
+      setSession((s) => ({ ...s, checks: s.checks + 1, checksRight: s.checksRight + (ok ? 1 : 0) }));
+      setCheck({ ...check, stage: 'tc-done', tcGuess: value });
+    }
+  };
+  const advanceCheck = () => {
+    if (check?.stage === 'rc-done' && trainer.askTrue) setCheck({ ...check, stage: 'tc' });
+    else setCheck(null);
+  };
+
+  // ---- Render ----
+  const n = Math.max(1, game.hands.length);
+  const xs = HAND_X[n];
+  const w = HAND_W[n];
+  const chipSize = n >= 3 ? 38 : 46;
+  const settled = game.phase === 'settled';
+  const dealerShown = game.dealer.filter((c) => c.faceUp);
+  const showHud = trainer.countDisplay === 'shown' || (trainer.countDisplay === 'peek' && peek);
+  const broke = game.phase === 'bet' && game.bankroll < rules.minBet && betTotal === 0;
+  const trayHeight = shuffling ? 0 : game.pos * 0.27;
+
+  const net = game.lastNet;
+  const netText =
+    net > 0 ? fill(t.table.net.win, { x: money(net) }) : net < 0 ? fill(t.table.net.lose, { x: money(-net) }) : t.table.net.push;
+
+  return (
+    <div className="table-page">
+      <div className="table-main">
+        <header className="table-hud">
+          <div className="hud-left">
+            <div className="hud-money">
+              <span className="hud-label">{t.table.bankroll}</span>
+              <span className="num hud-value">{money(game.bankroll)}</span>
+            </div>
+            <dl className="hud-session" aria-label={t.table.session.title}>
+              <div>
+                <dt>{t.table.session.hands}</dt>
+                <dd className="num">{session.hands}</dd>
+              </div>
+              <div>
+                <dt>{t.table.session.net}</dt>
+                <dd className="num" data-tone={session.net > 0 ? 'pos' : session.net < 0 ? 'neg' : 'flat'}>
+                  {signedMoney(session.net)}
+                </dd>
+              </div>
+              <div>
+                <dt>{t.table.session.plays}</dt>
+                <dd className="num">{session.plays ? `${percent(session.right, session.plays)}%` : t.table.session.none}</dd>
+              </div>
+              <div>
+                <dt>{t.table.session.checks}</dt>
+                <dd className="num">{session.checks ? `${session.checksRight}/${session.checks}` : t.table.session.none}</dd>
+              </div>
+            </dl>
+          </div>
+          <div className="hud-count">
+            {trainer.countDisplay !== 'hidden' &&
+              (showHud ? (
+                <div className="hud-tallies">
+                  <div className="hud-tally">
+                    <span className="hud-label">{t.common.runningCount}</span>
+                    <Tally value={game.runningCount} size="md" label={t.common.runningCount} />
+                  </div>
+                  <div className="hud-tally">
+                    <span className="hud-label">{t.common.trueCount}</span>
+                    <Tally value={tcNow} size="md" label={t.common.trueCount} />
+                  </div>
+                </div>
+              ) : (
+                <button type="button" className="btn btn-quiet btn-sm" onClick={showCount}>
+                  <EyeIcon />
+                  {t.table.showCount}
+                </button>
+              ))}
+            {trainer.countDisplay === 'hidden' && (
+              <span className="pill">
+                <EyeSlashIcon />
+                {t.table.countHidden}
+              </span>
+            )}
+          </div>
+          <div className="hud-tools">
+            <button type="button" className="icon-btn" onClick={() => setSound(!sound)} aria-label={sound ? t.table.soundOff : t.table.soundOn} aria-pressed={sound}>
+              {sound ? <SpeakerHighIcon /> : <SpeakerSlashIcon />}
+            </button>
+            <button type="button" className="icon-btn" onClick={() => setChartOpen(true)} aria-label={t.nav.chart}>
+              <GridFourIcon />
+            </button>
+            <button type="button" className="icon-btn" onClick={() => setSettingsOpen(true)} aria-label={t.table.settings.title}>
+              <GearSixIcon />
+            </button>
+          </div>
+        </header>
+
+        <div className="table-stage-wrap">
+        <Stage width={W} height={H} tilt={TILT} view={VIEW} maxScale={1.42} reserve={stageReserve} cropX={wide ? 0 : 0.34} parallax planeRef={plane} className="table-stage" overlay={<><div className="table-spot" /><div className="table-vignette" /></>}>
+          <div className="felt" />
+          <TableRail />
+          <ChipRack />
+          <FeltPrint hands={game.hands.length} h17={rules.h17} bjPays={rules.bjPays} />
+
+          <Box3D x={SHOE.x} y={SHOE.y} w={98} d={136} h={54} className="shoe">
+            <div className="shoe-mouth" style={{ fontSize: 7.4 }}>
+              <CardBack />
+            </div>
+          </Box3D>
+          <Box3D x={TRAY.x} y={TRAY.y} w={104} d={142} h={3} className="tray-base" />
+          {trayHeight > 0.5 && <Box3D x={TRAY.x} y={TRAY.y} w={80} d={112} h={trayHeight} className="tray-stack" top={<CardBack />} />}
+
+          {game.dealer.map((c, i) => {
+            const slot = dealerSlot(i, game.dealer.length);
+            return <Card3D key={c.id} card={c} faceUp={c.faceUp} x={slot.x} y={slot.y} z={i} w={slot.w} from={SHOE} delay={delayOf(c)} speed={f} />;
+          })}
+
+          {/* One flat list keyed by card, so a card moved by a split slides over instead of being dealt again. */}
+          {game.hands.flatMap((hand, hi) =>
+            hand.cards.map((c, i) => {
+              const side = hand.doubled && i === hand.cards.length - 1 && hand.cards.length === 3;
+              const slot = playerSlot(xs[hi], w, i, hand.cards.length, side);
+              const dimmed = game.phase === 'player' && game.hands.length > 1 && hi !== game.active;
+              return <Card3D key={c.id} card={c} faceUp={c.faceUp} x={slot.x} y={slot.y} z={i} rot={slot.rot} w={w} from={SHOE} delay={delayOf(c)} speed={f} dim={dimmed} />;
+            }),
+          )}
+
+          {game.hands.map((hand, hi) => {
+            const cx = xs[hi];
+            const dimmed = game.phase === 'player' && game.hands.length > 1 && hi !== game.active;
+            const base = hand.doubled ? hand.bet / 2 : hand.bet;
+            const lost = hand.outcome === 'lose' || hand.outcome === 'bust' || hand.outcome === 'surrender';
+            const won = hand.outcome === 'win' || hand.outcome === 'blackjack';
+            const fate = lost ? 'dealer' : clearing ? 'player' : 'stay';
+            const gap = chipSize * 0.62;
+            return (
+              <div key={hand.id} className="hand3" style={{ transformStyle: 'preserve-3d' }}>
+                <ChipStack3D chips={toChips(base, 10)} x={hand.doubled ? cx - gap : cx} y={BET_Y} size={chipSize} fate={fate} />
+                {hand.doubled && <ChipStack3D chips={toChips(base, 10)} x={cx + gap} y={BET_Y} size={chipSize} fate={fate} />}
+                {won && hand.returned !== undefined && (
+                  <ChipStack3D chips={toChips(hand.returned - hand.bet, 12)} x={cx} y={BET_Y - chipSize * 1.25} size={chipSize} from="dealer" delay={0.25} fate={fate} />
+                )}
+                {hand.cards.length > 0 && !clearing && (
+                  <Billboard
+                    key={hand.outcome ?? 'total'}
+                    x={n <= 2 ? cx - w * 0.62 - (hand.cards.length - 1) * w * 0.15 - 30 : cx}
+                    y={n <= 2 ? HAND_Y + 18 : HAND_Y + w * 0.92}
+                    tone={hand.outcome ? OUTCOME_TONE[hand.outcome] : dimmed ? 'quiet' : 'flat'}
+                  >
+                    {hand.outcome ? t.table.outcome[hand.outcome] : describe(hand)}
+                  </Billboard>
+                )}
+              </div>
+            );
+          })}
+
+          {game.phase === 'bet' && bet.length > 0 && <ChipStack3D chips={bet} x={320} y={BET_Y} size={46} />}
+          {game.insurance > 0 && (
+            <ChipStack3D
+              chips={toChips(game.insurance, 8)}
+              x={410}
+              y={BET_Y}
+              size={36}
+              fate={settled ? (handValue(game.dealer).total === 21 && game.dealer.length === 2 ? (clearing ? 'player' : 'stay') : 'dealer') : 'stay'}
+            />
+          )}
+
+          {dealerShown.length > 0 && !clearing && (
+            <Billboard key={settled ? 'end' : 'live'} x={320} y={DEALER_Y + 106} tone={settled && handValue(game.dealer).total > 21 ? 'pos' : 'flat'}>
+              {settled && handValue(game.dealer).total > 21 ? t.table.outcome.bust : handValue(dealerShown).total}
+            </Billboard>
+          )}
+
+          {shuffling && <ShuffleFx />}
+        </Stage>
+        </div>
+
+        <div className="table-status" aria-live="polite">
+          {shuffling ? (
+            <p className="status-line">{t.table.shuffling}</p>
+          ) : feedback ? (
+            <Verdict ok={feedback.ok} title={feedback.text}>
+              {feedback.detail}
+            </Verdict>
+          ) : settled && !locked ? (
+            <p className="status-line status-strong" data-tone={net > 0 ? 'pos' : net < 0 ? 'neg' : 'flat'}>
+              {netText}
+            </p>
+          ) : game.phase === 'bet' ? (
+            <p className="status-line">{broke ? fill(t.table.rebuy, { x: money(START_BANKROLL) }) : fill(t.table.placeBet, { min: money(rules.minBet) })}</p>
+          ) : game.phase === 'dealer' ? (
+            <p className="status-line">{t.table.dealerTurn}</p>
+          ) : (
+            <p className="status-line">&nbsp;</p>
+          )}
+        </div>
+
+        <div className="table-controls">
+          {game.phase === 'bet' &&
+            (broke ? (
+              <button type="button" className="btn btn-primary btn-block" onClick={rebuy}>
+                {t.table.rebuyBtn}
+              </button>
+            ) : (
+              <div className="bet-bar">
+                <div className="rack">
+                  {RACK.map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      className="rack-chip"
+                      onClick={() => addChip(v)}
+                      disabled={shuffling || betTotal + v > Math.min(rules.maxBet, game.bankroll)}
+                      aria-label={fill(t.table.addChip, { x: money(v) })}
+                    >
+                      <Chip value={v} size={54} />
+                    </button>
+                  ))}
+                </div>
+                <div className="bet-side">
+                  <div className="bet-readout">
+                    <span className="hud-label">{t.table.bet}</span>
+                    <span className="num hud-value">{money(betTotal)}</span>
+                  </div>
+                  <button type="button" className="icon-btn" onClick={() => setBet((b) => b.slice(0, -1))} disabled={!bet.length} aria-label={t.table.undo}>
+                    <ArrowCounterClockwiseIcon />
+                  </button>
+                </div>
+                <button type="button" className="btn btn-primary deal-btn" onClick={startRound} disabled={shuffling || betTotal < rules.minBet}>
+                  {t.table.deal}
+                </button>
+              </div>
+            ))}
+
+          {game.phase === 'insurance' && (
+            <div className="choice-bar">
+              <p className="choice-ask">{fill(t.table.insuranceAsk, { cost: money(insuranceCost(game)) })}</p>
+              <div className="choice-buttons">
+                <button type="button" className="btn btn-quiet" onClick={() => decideInsurance(false)} disabled={locked}>
+                  {t.table.insuranceNo}
+                </button>
+                <button type="button" className="btn btn-quiet" onClick={() => decideInsurance(true)} disabled={locked || game.bankroll < insuranceCost(game)}>
+                  {t.table.insuranceYes}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {(game.phase === 'player' || game.phase === 'dealer') && (
+            <div className="actions">
+              {ACTION_ORDER.map((a) => {
+                const can = { H: opts.canHit, S: opts.canStand, D: opts.canDouble, P: opts.canSplit, R: opts.canSurrender }[a];
+                return (
+                  <button key={a} type="button" className="action-btn" data-action={a} onClick={() => play(a)} disabled={!can || locked}>
+                    <span className="action-coin" aria-hidden="true">
+                      {ACTION_GLYPH[a]}
+                      <kbd className="action-key">{a}</kbd>
+                    </span>
+                    <span className="action-name">{t.actions[a]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {settled && (
+            <button type="button" className="btn btn-primary btn-block" onClick={clearRound} disabled={locked || clearing || check !== null}>
+              {t.table.nextHand}
+            </button>
+          )}
+        </div>
+      </div>
+
+      <Sheet open={check !== null} onClose={() => setCheck(null)} title={t.table.check.title}>
+        {check && (
+          <div className="check">
+            {check.beforeShuffle && check.stage === 'rc' && <p className="muted">{t.table.check.beforeShuffle}</p>}
+            {(check.stage === 'rc' || check.stage === 'tc') && (
+              <>
+                <p className="check-ask">{check.stage === 'rc' ? t.table.check.rcAsk : t.table.check.tcAsk}</p>
+                <NumberPad key={check.stage} onSubmit={submitCheck} />
+              </>
+            )}
+            {check.stage === 'rc-done' && (
+              <>
+                <div className="check-answer">
+                  <Tally value={game.runningCount} size="lg" label={t.common.runningCount} />
+                </div>
+                <Verdict
+                  ok={check.rcGuess === game.runningCount}
+                  title={check.rcGuess === game.runningCount ? t.table.check.right : fill(t.table.check.wrong, { x: signed(check.rcGuess ?? 0) })}
+                />
+                <button type="button" className="btn btn-primary btn-block" onClick={advanceCheck} autoFocus>
+                  {t.common.continue}
+                </button>
+              </>
+            )}
+            {check.stage === 'tc-done' && (
+              <>
+                <div className="check-answer">
+                  <Tally value={tcNow} size="lg" label={t.common.trueCount} />
+                </div>
+                <Verdict
+                  ok={check.tcGuess === tcNow || check.tcGuess === exactTc}
+                  title={
+                    check.tcGuess === tcNow || check.tcGuess === exactTc
+                      ? t.table.check.right
+                      : fill(t.table.check.wrong, { x: signed(check.tcGuess ?? 0) })
+                  }
+                >
+                  {fill(t.table.check.tcDetail, { rc: signed(game.runningCount), decks: estimateDecksLeft(left) })}
+                </Verdict>
+                <button type="button" className="btn btn-primary btn-block" onClick={advanceCheck} autoFocus>
+                  {t.common.continue}
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </Sheet>
+
+      <TableSettings open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <ChartSheet open={chartOpen} onClose={() => setChartOpen(false)} />
+    </div>
+  );
+}
+
+/** Cards streaming from the tray back into the shoe while a new shoe is prepared. */
+function ShuffleFx() {
+  return (
+    <>
+      {Array.from({ length: 8 }, (_, i) => (
+        <Card3D key={i} card={{ rank: 'A', suit: 'S' }} faceUp={false} x={SHOE.x} y={SHOE.y} z={56 + i} w={74} from={{ x: TRAY.x, y: TRAY.y, z: 30, rot: (i % 2 ? 1 : -1) * 22 }} delay={i * 0.11} speed={1.15} />
+      ))}
+    </>
+  );
+}
