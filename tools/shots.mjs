@@ -153,7 +153,15 @@ for (const [tag, vp] of [['d', DESKTOP], ['m', MOBILE]]) {
     await sleep(1400);
     await shot(page, `${id}-23-drill-done`);
 
-    await go(page, '/table', 1500);
+    await go(page, '/table', 2200);
+    if (!globalThis.gpuLogged) {
+      globalThis.gpuLogged = true;
+      console.log('webgl:', await page.evaluate(() => {
+        const gl = document.createElement('canvas').getContext('webgl2');
+        const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+        return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'none';
+      }), '| 3D table:', await page.evaluate(() => !!document.querySelector('.stage3-canvas')));
+    }
     await shot(page, `${id}-30-table-bet`);
     await press(page, '2', 250);
     await press(page, '1', 250);

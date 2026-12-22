@@ -11,6 +11,8 @@ export function TableSettings({ open, onClose }: { open: boolean; onClose: () =>
   const trainer = useSettings((x) => x.trainer);
   const setRules = useSettings((x) => x.setRules);
   const setTrainer = useSettings((x) => x.setTrainer);
+  const table3d = useSettings((x) => x.table3d);
+  const setTable3d = useSettings((x) => x.setTable3d);
   const onOff = [
     { value: true, label: t.common.on },
     { value: false, label: t.common.off },
@@ -77,6 +79,11 @@ export function TableSettings({ open, onClose }: { open: boolean; onClose: () =>
             { value: 'fast', label: t.drill.speeds.fast },
           ]}
         />
+      </div>
+      <div className="field">
+        <span className="field-label">{s.table3d}</span>
+        <Seg label={s.table3d} value={table3d} onChange={setTable3d} options={onOff} />
+        <span className="field-hint">{s.table3dHint}</span>
       </div>
 
       <h3 className="group-title">{s.rules}</h3>

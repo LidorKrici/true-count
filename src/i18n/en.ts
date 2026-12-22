@@ -120,6 +120,8 @@ export const ui = {
       coachIndex: 'With indexes',
       coachHint: 'With indexes, the coach also grades insurance, index plays and your bet size.',
       speed: 'Dealing speed',
+      table3d: '3D table',
+      table3dHint: 'A live 3D table with light and shadow. Turn it off if the table feels slow on this device.',
       rules: 'Table rules',
       decks: 'Decks in the shoe',
       soft17: 'Dealer on soft 17',

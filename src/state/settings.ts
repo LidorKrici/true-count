@@ -24,12 +24,15 @@ export interface Settings {
   onboarded: boolean;
   placement: Placement;
   sound: boolean;
+  /** Draw the table in WebGL; off falls back to the flat CSS table. */
+  table3d: boolean;
   rules: Rules;
   trainer: TrainerSettings;
   setLocale: (locale: string) => void;
   setOnboarded: (placement: Placement) => void;
   setRules: (patch: Partial<Rules>) => void;
   setSound: (on: boolean) => void;
+  setTable3d: (on: boolean) => void;
   setTrainer: (patch: Partial<TrainerSettings>) => void;
 }
 
@@ -42,6 +45,7 @@ export const useSettings = create<Settings>()(
       onboarded: false,
       placement: 'new',
       sound: true,
+      table3d: true,
       rules: DEFAULT_RULES,
       trainer: {
         countDisplay: 'peek',
@@ -54,6 +58,7 @@ export const useSettings = create<Settings>()(
       setOnboarded: (placement) => set({ onboarded: true, placement }),
       setRules: (patch) => set((s) => ({ rules: { ...s.rules, ...patch } })),
       setSound: (sound) => set({ sound }),
+      setTable3d: (table3d) => set({ table3d }),
       setTrainer: (patch) => set((s) => ({ trainer: { ...s.trainer, ...patch } })),
     }),
     { name: 'tc.settings.v1' },

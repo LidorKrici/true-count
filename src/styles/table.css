@@ -524,3 +524,42 @@
     height: 30px;
   }
 }
+
+/* ---------- Live 3D table (src/table3d) ---------- */
+
+.stage3 {
+  position: relative;
+  overflow: hidden;
+  direction: ltr;
+  min-height: 240px;
+  touch-action: manipulation;
+}
+
+.stage3-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.stage3-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Anchored to a point on the cloth; the face stands just above it. */
+.billboard3 {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.stage3 .billboard-face {
+  box-shadow: 0 6px 16px oklch(0 0 0 / 0.45);
+}

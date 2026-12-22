@@ -675,3 +675,12 @@
   font-weight: 600;
   color: var(--text);
 }
+
+/* Long labels in a settings row wrap inside their own segment instead of running into the next one. */
+.field .seg-item {
+  white-space: normal;
+  line-height: 1.2;
+  padding-block: 6px;
+  padding-inline: 10px;
+  text-wrap: balance;
+}

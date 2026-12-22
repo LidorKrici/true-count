@@ -11,7 +11,7 @@ import {
   SpeakerHighIcon,
   SpeakerSlashIcon,
 } from '@phosphor-icons/react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { betUnits, estimateDecksLeft, trueCount, trueCountExact } from '../engine/counting';
 import { bestPlay, shouldInsure, type Deviation } from '../engine/deviations';
 import {
@@ -46,8 +46,15 @@ import { CardBack } from '../ui/CardFace';
 import { NumberPad, Sheet, Verdict } from '../ui/kit';
 import { Chip, ChipStack3D, Tally, toChips } from '../ui/pieces';
 import { Stage } from '../ui/Stage';
+import { webglAvailable } from '../table3d/support';
+import type { Sign, TableApi } from '../table3d/Table3D';
+import type { CardSpec, Fate, SceneSpec, StackSpec } from '../table3d/world';
 import { ChartSheet } from './Chart';
 import { TableSettings } from './TableSettings';
+
+// The live 3D table is its own chunk: three.js loads only when the table is opened.
+const Table3D = lazy(() => import('../table3d/Table3D'));
+let canWebGL: boolean | undefined;
 
 const W = 640;
 const H = 660;
@@ -265,6 +272,11 @@ export function Table() {
   const [session, setSession] = useState<Session>({ hands: 0, plays: 0, right: 0, checks: 0, checksRight: 0, net: 0 });
 
   const plane = useRef<HTMLDivElement>(null);
+  const table3d = useSettings((s) => s.table3d);
+  const [failed3d, setFailed3d] = useState(false);
+  if (canWebGL === undefined) canWebGL = webglAvailable();
+  const use3D = table3d && canWebGL && !failed3d;
+  const api = useRef<TableApi | null>(null);
   // Room for the header, status line, controls and, on phones, the tab bar.
   const wide = typeof window !== 'undefined' && window.innerWidth >= 900;
   const stageReserve = wide ? 318 : 280;
@@ -395,6 +407,11 @@ export function Table() {
     setClearing(true);
     setFeedback(null);
     const settled = game;
+    if (use3D) {
+      if (api.current) void api.current.sweep(f).then(() => finishClear(settled));
+      else setTimeout(() => finishClear(settled), 140);
+      return;
+    }
     const cards = gsap.utils.toArray<HTMLElement>('[data-card]', plane.current);
     if (!cards.length || reducedMotion()) {
       setTimeout(() => finishClear(settled), 140);
@@ -561,6 +578,71 @@ export function Table() {
   const netText =
     net > 0 ? fill(t.table.net.win, { x: money(net) }) : net < 0 ? fill(t.table.net.lose, { x: money(-net) }) : t.table.net.push;
 
+  // ---- The same layout, described for the 3D table ----
+  const scene = useMemo((): { spec: SceneSpec; signs: Sign[] } | null => {
+    if (!use3D) return null;
+    const cards: CardSpec[] = [];
+    game.dealer.forEach((c, i) => {
+      const slot = dealerSlot(i, game.dealer.length);
+      cards.push({ id: c.id, card: c, faceUp: c.faceUp, x: slot.x, y: slot.y, z: i, rot: 0, w: slot.w, delay: delayOf(c), dim: false });
+    });
+    game.hands.forEach((hand, hi) =>
+      hand.cards.forEach((c, i) => {
+        const side = hand.doubled && i === hand.cards.length - 1 && hand.cards.length === 3;
+        const slot = playerSlot(xs[hi], w, i, hand.cards.length, side);
+        const dim = game.phase === 'player' && game.hands.length > 1 && hi !== game.active;
+        cards.push({ id: c.id, card: c, faceUp: c.faceUp, x: slot.x, y: slot.y, z: i, rot: slot.rot, w, delay: delayOf(c), dim });
+      }),
+    );
+    const stacks: StackSpec[] = [];
+    const signs: Sign[] = [];
+    game.hands.forEach((hand, hi) => {
+      const cx = xs[hi];
+      const dimmed = game.phase === 'player' && game.hands.length > 1 && hi !== game.active;
+      const base = hand.doubled ? hand.bet / 2 : hand.bet;
+      const lost = hand.outcome === 'lose' || hand.outcome === 'bust' || hand.outcome === 'surrender';
+      const won = hand.outcome === 'win' || hand.outcome === 'blackjack';
+      const fate: Fate = lost ? 'dealer' : clearing ? 'player' : 'stay';
+      const gap = chipSize * 0.62;
+      const common = { y: BET_Y, size: chipSize, from: 'player' as const, delay: 0, fate };
+      stacks.push({ key: `${hand.id}-a`, chips: toChips(base, 10), x: hand.doubled ? cx - gap : cx, ...common });
+      if (hand.doubled) stacks.push({ key: `${hand.id}-b`, chips: toChips(base, 10), x: cx + gap, ...common });
+      if (won && hand.returned !== undefined) {
+        stacks.push({ ...common, key: `${hand.id}-w`, chips: toChips(hand.returned - hand.bet, 12), x: cx, y: BET_Y - chipSize * 1.25, from: 'dealer', delay: 0.25 });
+      }
+      if (hand.cards.length > 0 && !clearing) {
+        signs.push({
+          key: `${hand.id}-${hand.outcome ?? 'total'}`,
+          x: n <= 2 ? cx - w * 0.62 - (hand.cards.length - 1) * w * 0.15 - 30 : cx,
+          y: n <= 2 ? HAND_Y + 18 : HAND_Y + w * 0.92,
+          tone: hand.outcome ? OUTCOME_TONE[hand.outcome] : dimmed ? 'quiet' : 'flat',
+          text: hand.outcome ? t.table.outcome[hand.outcome] : describe(hand),
+        });
+      }
+    });
+    if (game.phase === 'bet' && bet.length > 0) stacks.push({ key: 'bet', chips: bet, x: 320, y: BET_Y, size: 46, from: 'player', delay: 0, fate: 'stay' });
+    if (game.insurance > 0) {
+      const fate: Fate = settled ? (handValue(game.dealer).total === 21 && game.dealer.length === 2 ? (clearing ? 'player' : 'stay') : 'dealer') : 'stay';
+      stacks.push({ key: 'ins', chips: toChips(game.insurance, 8), x: 410, y: BET_Y, size: 36, from: 'player', delay: 0, fate });
+    }
+    if (dealerShown.length > 0 && !clearing) {
+      const bust = settled && handValue(game.dealer).total > 21;
+      signs.push({ key: settled ? 'dealer-end' : 'dealer-live', x: 320, y: DEALER_Y + 106, tone: bust ? 'pos' : 'flat', text: bust ? t.table.outcome.bust : handValue(dealerShown).total });
+    }
+    return {
+      spec: {
+        cards,
+        stacks,
+        trayHeight,
+        shuffling,
+        speed: f,
+        print: { hands: game.hands.length, rings: HAND_X[Math.max(1, game.hands.length)], ringR: game.hands.length >= 3 ? 30 : 38, ringY: BET_Y, h17: rules.h17, bjPays: rules.bjPays },
+      },
+      signs,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [use3D, game, bet, clearing, shuffling, f, rules.h17, rules.bjPays, t]);
+
   return (
     <div className="table-page">
       {/* The casino floor behind the table, out of focus (tools/blender/room.py). */}
@@ -633,6 +715,22 @@ export function Table() {
         </header>
 
         <div className="table-stage-wrap">
+        {scene ? (
+          <Suspense fallback={<div className="stage3" style={{ height: Math.round(VIEW * 0.9) }} />}>
+            <Table3D
+              spec={scene.spec}
+              signs={scene.signs}
+              view={VIEW}
+              width={W}
+              maxScale={1.42}
+              reserve={stageReserve}
+              cropX={wide ? 0 : 0.34}
+              planeRef={plane}
+              apiRef={api}
+              onFail={() => setFailed3d(true)}
+            />
+          </Suspense>
+        ) : (
         <Stage width={W} height={H} tilt={TILT} view={VIEW} maxScale={1.42} reserve={stageReserve} cropX={wide ? 0 : 0.34} parallax planeRef={plane} className="table-stage" overlay={<><div className="table-spot" /><div className="table-vignette" /></>}>
           <div className="felt" />
           <TableRail />
@@ -710,6 +808,7 @@ export function Table() {
 
           {shuffling && <ShuffleFx />}
         </Stage>
+        )}
         </div>
 
         <div className="table-status" aria-live="polite">
