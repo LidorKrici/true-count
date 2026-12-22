@@ -159,6 +159,7 @@ export class TableWorld {
   private tray: THREE.Mesh;
   private shuffling = false;
   private activeUntil = 0;
+  private lastDraw = 0;
   private width = 1;
   private height = 1;
   private base = { target: new THREE.Vector3(), dist: 10, elev: 0.9 };
@@ -171,7 +172,7 @@ export class TableWorld {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     setAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -199,7 +200,7 @@ export class TableWorld {
     this.disposables.push(this.print.geometry, this.print.material as THREE.Material);
 
     gsap.ticker.add(this.tick);
-    this.kick(1.5);
+    this.kick(3);
   }
 
   // ---------- Scene ----------
@@ -368,7 +369,7 @@ export class TableWorld {
     this.camera.fov = this.camera.aspect < 0.8 ? 34 : 28;
     this.camera.updateProjectionMatrix();
     this.fit(cropX);
-    this.kick(0.2);
+    this.kick(0.6);
   }
 
   /** Frame the layout: the rack and shoe at the top, the betting circles at the bottom. */
@@ -445,7 +446,11 @@ export class TableWorld {
   }
 
   private frame() {
-    if (performance.now() > this.activeUntil) return;
+    const now = performance.now();
+    // When nothing moves, still draw twice a second: some Android WebViews drop a canvas
+    // that was drawn while the page was settling and never show it until the next draw.
+    if (now > this.activeUntil && now - this.lastDraw < 500) return;
+    this.lastDraw = now;
     this.applyCamera();
     this.renderer.render(this.scene, this.camera);
     this.onFrame?.();

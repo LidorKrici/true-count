@@ -18,7 +18,8 @@ export function setAnisotropy(n: number) {
 function finish<T extends THREE.Texture>(t: T, srgb = true): T {
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = maxAniso;
-  t.needsUpdate = true;
+  // Loader textures flag themselves once the image arrives; flagging them early only warns.
+  if (t.image) t.needsUpdate = true;
   return t;
 }
 
