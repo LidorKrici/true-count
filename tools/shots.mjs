@@ -134,6 +134,10 @@ for (const [tag, vp] of [['d', DESKTOP], ['m', MOBILE]]) {
     await page.click('.lesson-foot .btn');
     await sleep(2000);
     await shot(page, `${id}-21-drill-flash`);
+    for (let i = 0; i < 40 && !(await page.$('.lesson-prompt')); i++) await sleep(300);
+    await press(page, '0', 150);
+    await press(page, 'Enter', 900);
+    await shot(page, `${id}-21b-flash-review`);
     await go(page, '/train/strategy', 900);
     await page.click('.lesson-foot .btn');
     await sleep(1700);

@@ -1491,3 +1491,46 @@
   color: var(--text-3);
   font-size: 0.9375rem;
 }
+
+/* The count after each card in the flash review. */
+.drill-review-run {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-3);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: oklch(1 0 0 / 0.05);
+}
+
+.drill-review-run[data-sign='1'] {
+  color: var(--pos);
+}
+
+.drill-review-run[data-sign='-1'] {
+  color: var(--neg);
+}
+
+.drill-review-card {
+  animation: review-in 0.32s var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+
+@keyframes review-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.drill-review-key {
+  text-align: center;
+  font-size: 0.875rem;
+  text-wrap: balance;
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drill-review-card {
+    animation: none;
+  }
+}

@@ -27,6 +27,7 @@ import { useProgress } from '../state/progress';
 import { useSettings, type Speed } from '../state/settings';
 import { Card3D } from '../ui/Card3D';
 import { NumberPad, Seg, Verdict } from '../ui/kit';
+import { CountMark } from '../ui/CountMark';
 import { Card2D, Tally } from '../ui/pieces';
 import { Stage } from '../ui/Stage';
 import { TagSorter } from '../ui/TagSorter';
@@ -71,7 +72,7 @@ function TagRunner({ onDone }: RunnerProps) {
 // ---------------------------------------------------------------- flash
 
 /** Cards land on a pile one after another at a fixed pace; then the learner gives the count. */
-function FlashPile({ cards, ms, onEnd }: { cards: Card[]; ms: number; onEnd: () => void }) {
+function FlashPile({ cards, ms, onEnd, tags }: { cards: Card[]; ms: number; onEnd: () => void; tags: boolean }) {
   const [shown, setShown] = useState(0);
   useEffect(() => {
     if (shown >= cards.length) {
@@ -100,11 +101,20 @@ function FlashPile({ cards, ms, onEnd }: { cards: Card[]; ms: number; onEnd: () 
           speed={Math.min(1, ms / 700)}
         />
       ))}
+      {/* With tags on, the top card shows its tag the moment it lands, as at the table. */}
+      {tags && visible.length > 0 && (() => {
+        const { c, i } = visible[visible.length - 1];
+        return (
+          <div key={i} className="billboard mark2" style={{ left: 300 + ((i * 37) % 23) - 11 - 45, top: 160 + ((i * 53) % 17) - 8 - 103, transform: 'translateZ(40px) rotateX(-22deg)' }}>
+            <CountMark value={hiLoTag(c.rank)} at={Math.min(0.25, ms / 4000)} fly={false} size={24} />
+          </div>
+        );
+      })()}
     </Stage>
   );
 }
 
-function FlashRunner({ onDone, speed, length }: RunnerProps & { speed: Speed; length: number }) {
+function FlashRunner({ onDone, speed, length, tags }: RunnerProps & { speed: Speed; length: number; tags: boolean }) {
   const t = useT();
   const ROUNDS = 5;
   const [round, setRound] = useState(0);
@@ -133,7 +143,7 @@ function FlashRunner({ onDone, speed, length }: RunnerProps & { speed: Speed; le
   return (
     <div className="drill-run">
       <Progress at={round + (phase === 'answer' ? 1 : 0)} of={ROUNDS} />
-      {phase === 'show' && <FlashPile key={round} cards={cards} ms={FLASH_MS[speed]} onEnd={() => setPhase('ask')} />}
+      {phase === 'show' && <FlashPile key={round} cards={cards} ms={FLASH_MS[speed]} onEnd={() => setPhase('ask')} tags={tags} />}
       {phase === 'ask' && (
         <>
           <p className="lesson-prompt">{t.drill.flashAsk}</p>
@@ -142,16 +152,21 @@ function FlashRunner({ onDone, speed, length }: RunnerProps & { speed: Speed; le
       )}
       {phase === 'answer' && (
         <>
+          {/* Each card, its tag, and the count after it: the learner can find the card where their count went wrong. */}
           <div className="drill-review">
             {cards.map((c, i) => (
-              <span key={i} className="drill-review-card">
+              <span key={i} className="drill-review-card" style={{ '--i': i } as CSSProperties}>
                 <Card2D card={c} w={40} />
                 <span className="num drill-review-tag" data-sign={hiLoTag(c.rank)}>
                   {signed(hiLoTag(c.rank))}
                 </span>
+                <span className="num drill-review-run" data-sign={Math.sign(runningCount(cards.slice(0, i + 1)))}>
+                  {signed(runningCount(cards.slice(0, i + 1)))}
+                </span>
               </span>
             ))}
           </div>
+          <p className="drill-review-key muted">{t.drill.reviewKey}</p>
           <Verdict ok={guess === answer} title={guess === answer ? t.common.correct : fill(t.drill.wasCount, { x: signed(answer), y: signed(guess) })} />
           <button type="button" className="btn btn-primary btn-block" onClick={next} autoFocus>
             {round + 1 >= ROUNDS ? t.drill.seeResults : t.common.next}
@@ -391,6 +406,7 @@ export function Drill({ id }: { id: string }) {
   const [result, setResult] = useState<Result | null>(null);
   const [speed, setSpeed] = useState<Speed>('normal');
   const [length, setLength] = useState(12);
+  const [tags, setTags] = useState(true);
   const body = useRef<HTMLDivElement>(null);
   const strategySpec = usePlaySpec('strategy');
   const indexSpec = usePlaySpec('index');
@@ -431,7 +447,7 @@ export function Drill({ id }: { id: string }) {
       case 'tag':
         return <TagRunner onDone={finish} />;
       case 'flash':
-        return <FlashRunner onDone={finish} speed={speed} length={length} />;
+        return <FlashRunner onDone={finish} speed={speed} length={length} tags={tags} />;
       case 'countdown':
         return <CountdownRunner onDone={finish} />;
       case 'strategy':
@@ -542,6 +558,19 @@ export function Drill({ id }: { id: string }) {
                 <div className="field">
                   <span className="field-label">{t.drill.length}</span>
                   <Seg<number> label={t.drill.length} value={length} onChange={setLength} options={[8, 12, 20].map((n) => ({ value: n, label: fill(t.drill.cards, { n }) }))} />
+                </div>
+                <div className="field">
+                  <span className="field-label">{t.drill.tags}</span>
+                  <Seg<boolean>
+                    label={t.drill.tags}
+                    value={tags}
+                    onChange={setTags}
+                    options={[
+                      { value: true, label: t.common.on },
+                      { value: false, label: t.common.off },
+                    ]}
+                  />
+                  <span className="field-hint">{t.drill.tagsHint}</span>
                 </div>
               </div>
             )}
