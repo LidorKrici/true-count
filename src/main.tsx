@@ -26,6 +26,7 @@ import './styles/cards.css';
 import './styles/table.css';
 import './styles/screens.css';
 import './styles/fx.css';
+import './styles/count.css';
 import './styles/luxe.css';
 
 async function boot() {

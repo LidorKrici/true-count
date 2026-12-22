@@ -10,6 +10,16 @@ export interface Sign {
   text: ReactNode;
 }
 
+/** Anything else held to a point on the cloth: count tags on cards, deck labels by the shoe. */
+export interface Pin {
+  key: string;
+  x: number;
+  y: number;
+  /** Height above the cloth, in table units. */
+  h?: number;
+  node: ReactNode;
+}
+
 export interface TableApi {
   sweep(speed: number): Promise<void>;
 }
@@ -17,6 +27,7 @@ export interface TableApi {
 interface Props {
   spec: SceneSpec;
   signs: Sign[];
+  pins?: Pin[];
   /** Same sizing contract as the flat Stage, so the page keeps its layout. */
   view: number;
   width: number;
@@ -52,7 +63,7 @@ function SignFace({ sign }: { sign: Sign }) {
   );
 }
 
-export default function Table3D({ spec, signs, view, width, maxScale, reserve, cropX, planeRef, apiRef, onFail }: Props) {
+export default function Table3D({ spec, signs, pins = [], view, width, maxScale, reserve, cropX, planeRef, apiRef, onFail }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
@@ -63,7 +74,7 @@ export default function Table3D({ spec, signs, view, width, maxScale, reserve, c
     const w = world.current;
     if (!w || !overlay.current) return;
     for (const el of overlay.current.querySelectorAll<HTMLElement>('[data-sx]')) {
-      const p = w.project(Number(el.dataset.sx), Number(el.dataset.sy), 0.02);
+      const p = w.project(Number(el.dataset.sx), Number(el.dataset.sy), Number(el.dataset.sh ?? 2) * 0.01);
       el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0)`;
     }
   };
@@ -152,6 +163,11 @@ export default function Table3D({ spec, signs, view, width, maxScale, reserve, c
       <div ref={overlay} className="stage3-overlay">
         {signs.map((s) => (
           <SignFace key={s.key} sign={s} />
+        ))}
+        {pins.map((p) => (
+          <div key={p.key} className="billboard3 pin3" data-sx={p.x} data-sy={p.y} data-sh={p.h ?? 2}>
+            {p.node}
+          </div>
         ))}
       </div>
       <div className="table-vignette" />

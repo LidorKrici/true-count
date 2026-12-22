@@ -11,8 +11,8 @@ import {
   SpeakerHighIcon,
   SpeakerSlashIcon,
 } from '@phosphor-icons/react';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { betUnits, estimateDecksLeft, trueCount, trueCountExact } from '../engine/counting';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { betUnits, estimateDecksLeft, hiLoTag, trueCount, trueCountExact } from '../engine/counting';
 import { bestPlay, shouldInsure, type Deviation } from '../engine/deviations';
 import {
   act,
@@ -36,7 +36,7 @@ import { useT } from '../i18n';
 import { fill, money, percent, signed, signedMoney } from '../lib/format';
 import { gsap, reducedMotion, useGSAP } from '../lib/motion';
 import { START_BANKROLL, useProgress } from '../state/progress';
-import { SPEED_FACTOR, useSettings } from '../state/settings';
+import { helpLevel, SPEED_FACTOR, useSettings, type HelpLevel } from '../state/settings';
 import { burst, useDrawIn } from '../fx/effects';
 import { sfx } from '../fx/sound';
 import { celebrate } from '../fx/lottie';
@@ -44,10 +44,11 @@ import { Box3D } from '../ui/Box3D';
 import { Card3D } from '../ui/Card3D';
 import { CardBack } from '../ui/CardFace';
 import { NumberPad, Sheet, Verdict } from '../ui/kit';
+import { CountMark, CountPanel, decksText } from '../ui/CountMark';
 import { Chip, ChipStack3D, Tally, toChips } from '../ui/pieces';
 import { Stage } from '../ui/Stage';
 import { webglAvailable } from '../table3d/support';
-import type { Sign, TableApi } from '../table3d/Table3D';
+import type { Pin, Sign, TableApi } from '../table3d/Table3D';
 import type { CardSpec, Fate, SceneSpec, StackSpec } from '../table3d/world';
 import { ChartSheet } from './Chart';
 import { TableSettings } from './TableSettings';
@@ -102,6 +103,31 @@ interface CheckState {
   rcGuess?: number;
   tcGuess?: number;
   beforeShuffle: boolean;
+  /** The automatic help level moved after this check: 1 is less help, -1 more. */
+  step?: -1 | 0 | 1;
+  level?: HelpLevel;
+}
+
+/** A count tag held to one card. */
+interface Mark {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  value: number;
+  /** Seconds until the card has landed or turned over. */
+  at: number;
+}
+
+/**
+ * Tags sit just above each card's top-left corner. In a fanned hand the next card is
+ * laid up and to the right, so that corner is the one part of every card left uncovered,
+ * and the tag never hides the rank in the corner.
+ */
+function markSpot(x: number, y: number, w: number, rot: number) {
+  const halfW = rot === 90 ? w * 0.7 : w * 0.5;
+  const halfH = rot === 90 ? w * 0.5 : w * 0.7;
+  return { x: x - halfW + w * 0.15, y: y - halfH - 13 };
 }
 
 interface Session {
@@ -270,6 +296,13 @@ export function Table() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [chartOpen, setChartOpen] = useState(false);
   const [session, setSession] = useState<Session>({ hands: 0, plays: 0, right: 0, checks: 0, checksRight: 0, net: 0 });
+  const level = useSettings(helpLevel);
+  const scoreCheck = useSettings((s) => s.scoreCheck);
+  const showTags = level === 'full' || level === 'tags';
+  const flyTags = level === 'full';
+  // Cards whose tag has reached the meter. Until it arrives, the meter leaves that card out.
+  const [counted, setCounted] = useState<ReadonlySet<number>>(() => new Set());
+  const markCounted = useCallback((id: number) => setCounted((had) => (had.has(id) ? had : new Set(had).add(id))), []);
 
   const plane = useRef<HTMLDivElement>(null);
   const table3d = useSettings((s) => s.table3d);
@@ -279,7 +312,7 @@ export function Table() {
   const api = useRef<TableApi | null>(null);
   // Room for the header, status line, controls and, on phones, the tab bar.
   const wide = typeof window !== 'undefined' && window.innerWidth >= 900;
-  const stageReserve = wide ? 318 : 280;
+  const stageReserve = (wide ? 318 : 280) + (level === 'full' && !wide ? 54 : 0);
   const sound = useSettings((s) => s.sound);
   const setSound = useSettings((s) => s.setSound);
   const lockTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -290,6 +323,11 @@ export function Table() {
 
   const left = cardsRemaining(game);
   const tcNow = trueCount(game.runningCount, left);
+  const upCards = [...game.dealer, ...game.hands.flatMap((h) => h.cards)].filter((c) => c.faceUp);
+  const pending = flyTags ? upCards.reduce((sum, c) => (counted.has(c.id) ? sum : sum + hiLoTag(c.rank)), 0) : 0;
+  const shownRc = game.runningCount - pending;
+  const shownTc = trueCount(shownRc, left);
+  const decksLeft = estimateDecksLeft(left);
   const betTotal = bet.reduce((a, b) => a + b, 0);
   const opts = options(game);
   const modal = settingsOpen || chartOpen || check !== null;
@@ -301,6 +339,7 @@ export function Table() {
     setGame(newGame(rules, { bankroll: progress.getState().bankroll }));
     setBet([]);
     setFeedback(null);
+    setCounted(new Set());
     sinceCheck.current = 0;
   }, [rules, progress]);
 
@@ -383,6 +422,7 @@ export function Table() {
   const finishClear = (settled: GameState) => {
     const next = clearTable(settled);
     setClearing(false);
+    setCounted(new Set());
     const again = lastBet.current.reduce((a, b) => a + b, 0);
     setBet(again > 0 && again <= next.bankroll ? lastBet.current : []);
     if (!next.needsShuffle) {
@@ -546,16 +586,19 @@ export function Table() {
     if (!check) return;
     if (check.stage === 'rc') {
       const ok = value === game.runningCount;
+      let step: CheckState['step'] = 0;
       if (!trainer.askTrue) {
         progress.getState().recordCountCheck(ok);
         setSession((s) => ({ ...s, checks: s.checks + 1, checksRight: s.checksRight + (ok ? 1 : 0) }));
+        step = scoreCheck(ok);
       }
-      setCheck({ ...check, stage: 'rc-done', rcGuess: value });
+      setCheck({ ...check, stage: 'rc-done', rcGuess: value, step, level: helpLevel(useSettings.getState()) });
     } else if (check.stage === 'tc') {
       const ok = (value === tcNow || value === exactTc) && check.rcGuess === game.runningCount;
       progress.getState().recordCountCheck(ok);
       setSession((s) => ({ ...s, checks: s.checks + 1, checksRight: s.checksRight + (ok ? 1 : 0) }));
-      setCheck({ ...check, stage: 'tc-done', tcGuess: value });
+      const step = scoreCheck(ok);
+      setCheck({ ...check, stage: 'tc-done', tcGuess: value, step, level: helpLevel(useSettings.getState()) });
     }
   };
   const advanceCheck = () => {
@@ -570,13 +613,50 @@ export function Table() {
   const chipSize = n >= 3 ? 38 : 46;
   const settled = game.phase === 'settled';
   const dealerShown = game.dealer.filter((c) => c.faceUp);
-  const showHud = trainer.countDisplay === 'shown' || (trainer.countDisplay === 'peek' && peek);
+  const panelLabels = { rc: t.common.runningCount, tc: t.common.trueCount, decks: t.common.decksLeft };
+  const countPanel = (floating: boolean) => (
+    <CountPanel rc={shownRc} tc={shownTc} decksLeft={decksLeft} decks={rules.decks} labels={panelLabels} masked={check !== null} floating={floating} />
+  );
   const broke = game.phase === 'bet' && game.bankroll < rules.minBet && betTotal === 0;
   const trayHeight = shuffling ? 0 : game.pos * 0.27;
 
   const net = game.lastNet;
   const netText =
     net > 0 ? fill(t.table.net.win, { x: money(net) }) : net < 0 ? fill(t.table.net.lose, { x: money(-net) }) : t.table.net.push;
+
+  // ---- Count tags on the cards, and how many decks sit in the shoe and the tray ----
+  const marks: Mark[] = [];
+  if (showTags && !clearing && !shuffling) {
+    const landAt = (c: TableCard) => (fresh.has(c.id) ? delayOf(c) + TRAVEL * f + 0.08 : 0.5 * f);
+    game.dealer.forEach((c, i) => {
+      if (!c.faceUp) return;
+      const slot = dealerSlot(i, game.dealer.length);
+      marks.push({ id: c.id, ...markSpot(slot.x, slot.y, slot.w, 0), z: i, value: hiLoTag(c.rank), at: landAt(c) });
+    });
+    game.hands.forEach((hand, hi) =>
+      hand.cards.forEach((c, i) => {
+        if (!c.faceUp) return;
+        const side = hand.doubled && i === hand.cards.length - 1 && hand.cards.length === 3;
+        const slot = playerSlot(xs[hi], w, i, hand.cards.length, side);
+        marks.push({ id: c.id, ...markSpot(slot.x, slot.y, w, slot.rot), z: i, value: hiLoTag(c.rank), at: landAt(c) });
+      }),
+    );
+  }
+  const markSize = n >= 4 ? 11 : n === 3 ? 12 : 14;
+  const markNode = (m: Mark) => (
+    <CountMark value={m.value} at={m.at} fly={flyTags && !counted.has(m.id)} scope=".table-page" size={markSize} onCounted={() => markCounted(m.id)} />
+  );
+  const deckPins: { key: string; x: number; y: number; text: string }[] =
+    level === 'full' && !shuffling
+      ? [
+          { key: 'tray', x: TRAY.x + 22, y: TRAY.y + 96, text: fill(t.table.pinTray, { n: decksText(Math.max(0, rules.decks - decksLeft)) }) },
+          { key: 'shoe', x: SHOE.x - 22, y: SHOE.y + 104, text: fill(t.table.pinShoe, { n: decksText(decksLeft) }) },
+        ]
+      : [];
+  const pins: Pin[] = [
+    ...marks.map((m) => ({ key: `m${m.id}`, x: m.x, y: m.y, h: 3 + m.z, node: markNode(m) })),
+    ...deckPins.map((p) => ({ key: p.key, x: p.x, y: p.y, h: 2, node: <span className="deck-pin">{p.text}</span> })),
+  ];
 
   // ---- The same layout, described for the 3D table ----
   const scene = useMemo((): { spec: SceneSpec; signs: Sign[] } | null => {
@@ -648,7 +728,7 @@ export function Table() {
       {/* The casino floor behind the table, out of focus (tools/blender/room.py). */}
       <div className="table-room" aria-hidden="true" />
       <div className="table-main">
-        <header className="table-hud">
+        <header className="table-hud" data-panel={level === 'full' ? '' : undefined}>
           <div className="hud-left">
             <div className="hud-money">
               <span className="hud-label">{t.table.bankroll}</span>
@@ -676,29 +756,18 @@ export function Table() {
             </dl>
           </div>
           <div className="hud-count">
-            {trainer.countDisplay !== 'hidden' &&
-              (showHud ? (
-                <div className="hud-tallies">
-                  <div className="hud-tally">
-                    <span className="hud-label">{t.common.runningCount}</span>
-                    <Tally value={game.runningCount} size="md" label={t.common.runningCount} />
-                  </div>
-                  <div className="hud-tally">
-                    <span className="hud-label">{t.common.trueCount}</span>
-                    <Tally value={tcNow} size="md" label={t.common.trueCount} />
-                  </div>
-                </div>
-              ) : (
-                <button type="button" className="btn btn-quiet btn-sm" onClick={showCount}>
-                  <EyeIcon />
-                  {t.table.showCount}
-                </button>
-              ))}
-            {trainer.countDisplay === 'hidden' && (
+            {level === 'full' ? (
+              countPanel(false)
+            ) : level === 'off' ? (
               <span className="pill">
                 <EyeSlashIcon />
                 {t.table.countHidden}
               </span>
+            ) : (
+              <button type="button" className="btn btn-quiet btn-sm" onClick={showCount} aria-expanded={peek}>
+                <EyeIcon />
+                {t.table.showCount}
+              </button>
             )}
           </div>
           <div className="hud-tools">
@@ -712,6 +781,7 @@ export function Table() {
               <GearSixIcon />
             </button>
           </div>
+          {peek && (level === 'tags' || level === 'peek') && countPanel(true)}
         </header>
 
         <div className="table-stage-wrap">
@@ -720,6 +790,7 @@ export function Table() {
             <Table3D
               spec={scene.spec}
               signs={scene.signs}
+              pins={pins}
               view={VIEW}
               width={W}
               maxScale={1.42}
@@ -805,6 +876,17 @@ export function Table() {
               {settled && handValue(game.dealer).total > 21 ? t.table.outcome.bust : handValue(dealerShown).total}
             </Billboard>
           )}
+
+          {marks.map((m) => (
+            <div key={`m${m.id}`} className="billboard mark2" style={{ left: m.x, top: m.y, transform: `translateZ(${10 + m.z * 3}px) rotateX(-30deg)` }}>
+              {markNode(m)}
+            </div>
+          ))}
+          {deckPins.map((p) => (
+            <div key={p.key} className="billboard mark2" style={{ left: p.x, top: p.y }}>
+              <span className="deck-pin">{p.text}</span>
+            </div>
+          ))}
 
           {shuffling && <ShuffleFx />}
         </Stage>
@@ -926,6 +1008,7 @@ export function Table() {
                   ok={check.rcGuess === game.runningCount}
                   title={check.rcGuess === game.runningCount ? t.table.check.right : fill(t.table.check.wrong, { x: signed(check.rcGuess ?? 0) })}
                 />
+                <HelpStep check={check} />
                 <button type="button" className="btn btn-primary btn-block" onClick={advanceCheck} autoFocus>
                   {t.common.continue}
                 </button>
@@ -944,8 +1027,9 @@ export function Table() {
                       : fill(t.table.check.wrong, { x: signed(check.tcGuess ?? 0) })
                   }
                 >
-                  {fill(t.table.check.tcDetail, { rc: signed(game.runningCount), decks: estimateDecksLeft(left) })}
+                  {fill(t.table.check.tcDetail, { rc: signed(game.runningCount), decks: decksText(estimateDecksLeft(left)) })}
                 </Verdict>
+                <HelpStep check={check} />
                 <button type="button" className="btn btn-primary btn-block" onClick={advanceCheck} autoFocus>
                   {t.common.continue}
                 </button>
@@ -958,6 +1042,19 @@ export function Table() {
       <TableSettings open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <ChartSheet open={chartOpen} onClose={() => setChartOpen(false)} />
     </div>
+  );
+}
+
+/** After a count check: the automatic help just stepped, so say what changes on the table. */
+function HelpStep({ check }: { check: CheckState }) {
+  const t = useT();
+  if (!check.step || !check.level) return null;
+  const h = t.table.help;
+  const text = check.step > 0 ? h.less[check.level] : fill(h.more, { level: h.names[check.level] });
+  return (
+    <p className="help-step" data-dir={check.step > 0 ? 'less' : 'more'}>
+      {text}
+    </p>
   );
 }
 

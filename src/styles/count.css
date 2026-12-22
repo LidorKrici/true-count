@@ -1,0 +1,229 @@
+/* ---------- The visual count (src/ui/CountMark.tsx) ---------- */
+
+/* The tag on a card: the same pill as everywhere else in the app, ringed so it reads on white card stock and on felt. */
+.count-mark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -50%;
+  font-size: var(--mark, 14px);
+  min-width: 2.35em;
+  height: 1.62em;
+  padding: 0 0.4em;
+  box-shadow:
+    0 0 0 1.5px oklch(0.14 0.01 262 / 0.92),
+    0 4px 10px oklch(0 0 0 / 0.5);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+/* The copy that flies into the meter. */
+.count-ghost {
+  translate: none;
+  z-index: var(--z-sticky);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+/* ---------- The count as a sum: running count ÷ decks left = true count ---------- */
+
+.count-panel {
+  /* A sum reads left to right in both languages. */
+  direction: ltr;
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 5px 12px 7px;
+  border-radius: var(--r-lg);
+  background: oklch(0.16 0.008 262 / 0.72);
+  box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.06);
+}
+
+.cp-cell {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+}
+
+.cp-label {
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.cp-op {
+  font-family: var(--mono);
+  font-size: 1.125rem;
+  line-height: 1;
+  color: var(--text-3);
+  padding-bottom: 9px;
+}
+
+.cp-target {
+  display: inline-flex;
+  border-radius: var(--r-md);
+  transition: box-shadow 0.3s var(--ease-out, ease-out);
+}
+
+.cp-target[data-hit='1'] {
+  box-shadow: 0 0 0 2px var(--pos), var(--pos-glow);
+}
+
+.cp-target[data-hit='-1'] {
+  box-shadow: 0 0 0 2px var(--neg), var(--neg-glow);
+}
+
+.cp-target[data-hit='0'] {
+  box-shadow: 0 0 0 2px oklch(0.9 0.012 95 / 0.7);
+}
+
+.count-panel .tally,
+.count-panel .deck-gauge-num {
+  transition: filter 0.2s ease-out;
+}
+
+/* Asked for the count: the answer is blurred until it has been given. */
+.count-panel[data-masked] .tally,
+.count-panel[data-masked] .deck-gauge-num {
+  filter: blur(7px);
+}
+
+/* On tap: the sum drops in under the header, over the table, and leaves again. */
+.count-panel[data-floating] {
+  position: absolute;
+  top: calc(100% - 4px);
+  inset-inline: 0;
+  width: max-content;
+  margin-inline: auto;
+  z-index: var(--z-nav);
+  background: oklch(0.14 0.008 262 / 0.95);
+  box-shadow:
+    inset 0 0 0 1px oklch(1 0 0 / 0.07),
+    0 14px 32px oklch(0 0 0 / 0.55);
+}
+
+.table-hud {
+  position: relative;
+}
+
+/* ---------- Decks left: a number and one little deck per deck in a full shoe ---------- */
+
+.deck-gauge {
+  display: inline-grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 3px 8px 5px;
+  border-radius: var(--r-md);
+  background: oklch(0.11 0.007 262);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.06);
+}
+
+.deck-gauge-num {
+  font-family: var(--mono);
+  font-weight: 600;
+  font-size: 1.125rem;
+  line-height: 1.15;
+  color: var(--accent);
+}
+
+.deck-gauge-pips {
+  display: flex;
+  gap: 2px;
+}
+
+.deck-pip {
+  width: 5px;
+  height: 4px;
+  border-radius: 1px;
+  background: oklch(1 0 0 / 0.14);
+}
+
+.deck-pip[data-fill='full'] {
+  background: var(--accent);
+}
+
+.deck-pip[data-fill='half'] {
+  background: linear-gradient(90deg, var(--accent) 50%, oklch(1 0 0 / 0.14) 50%);
+}
+
+/* The same numbers on the table, by the shoe and the tray, so the eye learns where they come from. */
+.deck-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -50%;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: oklch(0.13 0.008 262 / 0.84);
+  box-shadow: 0 4px 12px oklch(0 0 0 / 0.4);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Phones: with the meter on, it takes a row of its own under the bankroll. */
+@media (max-width: 899px) {
+  .table-hud[data-panel] {
+    grid-template-columns: 1fr auto;
+    row-gap: 4px;
+  }
+
+  .table-hud[data-panel] .hud-count {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: center;
+  }
+}
+
+/* ---------- After a count check: what the automatic help just changed ---------- */
+
+.help-step {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--accent-wash);
+  color: var(--text);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.help-step[data-dir='more'] {
+  background: oklch(1 0 0 / 0.06);
+  color: var(--text-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cp-target,
+  .count-panel .tally,
+  .count-panel .deck-gauge-num {
+    transition: none;
+  }
+}
+
+/* Wide screens: the header has room, so the sum is drawn larger. */
+@media (min-width: 900px) {
+  .count-panel:not([data-floating]) {
+    gap: 10px;
+    padding: 6px 14px 8px;
+  }
+
+  .count-panel:not([data-floating]) .tally-sm,
+  .count-panel:not([data-floating]) .deck-gauge-num {
+    font-size: 1.375rem;
+  }
+
+  .count-panel:not([data-floating]) .cp-label {
+    font-size: 0.75rem;
+  }
+
+  .count-panel:not([data-floating]) .cp-op {
+    font-size: 1.25rem;
+    padding-bottom: 11px;
+  }
+}

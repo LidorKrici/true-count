@@ -1,7 +1,7 @@
 import { houseEdge, type DeckCount } from '../engine/rules';
 import { useT } from '../i18n';
 import { fill } from '../lib/format';
-import { useSettings, type Coach, type CountCheck, type CountDisplay, type Speed } from '../state/settings';
+import { helpLevel, useSettings, type Coach, type CountCheck, type CountHelp, type Speed } from '../state/settings';
 import { Seg, Sheet } from '../ui/kit';
 
 export function TableSettings({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -13,6 +13,7 @@ export function TableSettings({ open, onClose }: { open: boolean; onClose: () =>
   const setTrainer = useSettings((x) => x.setTrainer);
   const table3d = useSettings((x) => x.table3d);
   const setTable3d = useSettings((x) => x.setTable3d);
+  const level = useSettings(helpLevel);
   const onOff = [
     { value: true, label: t.common.on },
     { value: false, label: t.common.off },
@@ -22,17 +23,23 @@ export function TableSettings({ open, onClose }: { open: boolean; onClose: () =>
     <Sheet open={open} onClose={onClose} title={s.title}>
       <h3 className="group-title">{s.trainer}</h3>
       <div className="field">
-        <span className="field-label">{s.countDisplay}</span>
-        <Seg<CountDisplay>
-          label={s.countDisplay}
-          value={trainer.countDisplay}
-          onChange={(v) => setTrainer({ countDisplay: v })}
+        <span className="field-label">{s.countHelp}</span>
+        <Seg<CountHelp>
+          label={s.countHelp}
+          value={trainer.countHelp}
+          onChange={(v) => setTrainer({ countHelp: v })}
           options={[
-            { value: 'shown', label: s.shown },
-            { value: 'peek', label: s.peek },
-            { value: 'hidden', label: s.hidden },
+            { value: 'auto', label: s.auto },
+            { value: 'full', label: s.full },
+            { value: 'tags', label: s.tags },
+            { value: 'peek', label: s.onTap },
+            { value: 'off', label: t.common.off },
           ]}
         />
+        <span className="field-hint">
+          {s.countHelpHint}
+          {trainer.countHelp === 'auto' && <> {fill(s.autoNow, { level: t.table.help.names[level] })}</>}
+        </span>
       </div>
       <div className="field">
         <span className="field-label">{s.countCheck}</span>
