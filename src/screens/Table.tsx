@@ -182,13 +182,13 @@ function TableRail() {
   );
 }
 
-/** The dealer's chip rack: columns of chips seen edge-on. */
+/** The dealer's chip rack: lacquered wood and clay chips on edge, rendered in Blender (tools/blender/props.py). */
 function ChipRack() {
-  const columns = ['5', '5', '25', '25', '25', '100', '100', '500'];
-  return (
-    <Box3D x={320} y={36} w={250} d={48} h={12} className="rack" top={<div className="rack-top">{columns.map((v, i) => <i key={i} data-v={v} />)}</div>} />
-  );
+  return <Box3D x={320} y={36} w={250} d={48} h={12} className="rack" top={<div className="rack-img" />} />;
 }
+
+// The insurance band: a quadratic arc from rail to rail, passing under the player's cards.
+const bandArc = (dy: number) => `M 40 ${380 + dy} Q 320 ${560 + dy} 600 ${380 + dy}`;
 
 function FeltPrint({ hands, h17, bjPays }: { hands: number; h17: boolean; bjPays: number }) {
   const circles = HAND_X[Math.max(1, hands)];
@@ -199,21 +199,47 @@ function FeltPrint({ hands, h17, bjPays }: { hands: number; h17: boolean; bjPays
       <defs>
         <path id="arc-pays" d="M 92 368 Q 320 280 548 368" />
         <path id="arc-rule" d="M 124 398 Q 320 316 516 398" />
+        <path id="arc-ins" d={bandArc(4)} />
+        {/* Gold foil: the sheen runs across the table, so the print catches the lamp unevenly. */}
+        <linearGradient id="foil" gradientUnits="userSpaceOnUse" x1="0" y1="260" x2="640" y2="620">
+          <stop offset="0" stopColor="#8c6b2c" />
+          <stop offset="0.28" stopColor="#e9d08c" />
+          <stop offset="0.46" stopColor="#a8833a" />
+          <stop offset="0.62" stopColor="#f4e3a8" />
+          <stop offset="0.82" stopColor="#9a7733" />
+          <stop offset="1" stopColor="#d8bb72" />
+        </linearGradient>
+        {/* Worn print: fine noise eats a little of the ink, the way felt wears under hands and chips. */}
+        <filter id="worn" x="0" y="0" width="100%" height="100%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" result="n" />
+          <feColorMatrix in="n" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.2 2.05" result="keep" />
+          <feComposite in="SourceGraphic" in2="keep" operator="in" />
+        </filter>
       </defs>
-      <text className="felt-text felt-text-lg">
-        <textPath href="#arc-pays" startOffset="50%" textAnchor="middle">
-          {bjPays === 1.5 ? 'BLACKJACK PAYS 3 TO 2' : 'BLACKJACK PAYS 6 TO 5'}
-        </textPath>
-      </text>
-      <text className="felt-text">
-        <textPath href="#arc-rule" startOffset="50%" textAnchor="middle">
-          {h17 ? 'DEALER MUST HIT SOFT 17' : 'DEALER MUST STAND ON ALL 17s'}
-        </textPath>
-      </text>
-      <path className="felt-line" d="M 60 430 Q 320 560 580 430" />
-      {circles.map((cx) => (
-        <circle key={cx} className="felt-ring" cx={cx} cy={BET_Y} r={r} />
-      ))}
+      <g filter="url(#worn)">
+        <text className="felt-text felt-text-lg" fill="url(#foil)">
+          <textPath href="#arc-pays" startOffset="50%" textAnchor="middle">
+            {bjPays === 1.5 ? 'BLACKJACK PAYS 3 TO 2' : 'BLACKJACK PAYS 6 TO 5'}
+          </textPath>
+        </text>
+        <text className="felt-text" fill="url(#foil)">
+          <textPath href="#arc-rule" startOffset="50%" textAnchor="middle">
+            {h17 ? 'DEALER MUST HIT SOFT 17' : 'DEALER MUST STAND ON ALL 17s'}
+          </textPath>
+        </text>
+        <path className="felt-line" d={bandArc(-13)} stroke="url(#foil)" />
+        <path className="felt-line" d={bandArc(13)} stroke="url(#foil)" />
+        {['21%', '79%'].map((at) => (
+          <text key={at} className="felt-text felt-text-sm" fill="url(#foil)">
+            <textPath href="#arc-ins" startOffset={at} textAnchor="middle">
+              INSURANCE PAYS 2 TO 1
+            </textPath>
+          </text>
+        ))}
+        {circles.map((cx) => (
+          <circle key={cx} className="felt-ring" cx={cx} cy={BET_Y} r={r} stroke="url(#foil)" />
+        ))}
+      </g>
     </svg>
   );
 }
@@ -537,6 +563,8 @@ export function Table() {
 
   return (
     <div className="table-page">
+      {/* The casino floor behind the table, out of focus (tools/blender/room.py). */}
+      <div className="table-room" aria-hidden="true" />
       <div className="table-main">
         <header className="table-hud">
           <div className="hud-left">

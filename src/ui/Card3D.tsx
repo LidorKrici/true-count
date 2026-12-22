@@ -67,11 +67,17 @@ export function Card3D({ card, faceUp, x, y, z = 0, rot = 0, w = 100, from, dela
       const tl = gsap.timeline({ delay });
       tl.call(() => sfx.deal(), undefined, 0)
         .set(W, { autoAlpha: 1 })
-        .to(W, { x, y, duration: d, ease: 'deal' }, 0)
-        .to(B, { rotationZ: rot, rotationX: 0, duration: d, ease: 'deal' }, 0)
+        // Across and down travel on different curves, so the card sails in on an arc rather than a ruler line.
+        .to(W, { x, duration: d, ease: 'deal' }, 0)
+        .to(W, { y, duration: d, ease: 'power1.out' }, 0)
+        .to(B, { rotationZ: rot, rotationX: 0, duration: d * 1.15, ease: 'land' }, 0)
         .to(B, { z: z + 78, duration: d * 0.38, ease: 'power2.out' }, 0)
         .to(B, { z: z + REST, duration: d * 0.62, ease: 'power2.in' }, d * 0.38)
-        .to(S, { opacity: 1, scale: 1, duration: d * 0.62, ease: 'power2.in' }, d * 0.38);
+        .to(S, { opacity: 1, scale: 1, duration: d * 0.62, ease: 'power2.in' }, d * 0.38)
+        // It skips once on the cloth before it lies still.
+        .to(B, { z: z + 7, duration: 0.07, ease: 'power1.out' }, d)
+        .to(B, { z: z + REST, duration: 0.11, ease: 'power2.in' }, d + 0.07)
+        .to(S, { scale: 1.06, duration: 0.07, yoyo: true, repeat: 1, ease: 'power1.out' }, d);
       if (faceUp) tl.to(B, { rotationY: 0, duration: d * 0.7, ease: 'power2.inOut' }, d * 0.1);
     },
     { scope: wrap },

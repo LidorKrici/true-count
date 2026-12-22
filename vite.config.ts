@@ -27,7 +27,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,jpg,webp,woff2,m4a}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2,m4a}'],
         navigateFallback: 'index.html',
       },
     }),

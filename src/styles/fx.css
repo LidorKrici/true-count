@@ -207,13 +207,12 @@ html.has-cursor textarea {
 }
 
 .burst-chip {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle, var(--c) 0 55%, transparent 56%),
-    repeating-conic-gradient(oklch(0.97 0.01 95) 0 30deg, var(--c) 30deg 60deg);
-  box-shadow: 0 0 10px color-mix(in oklch, var(--c) 60%, transparent);
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  background: center / 100% 100% no-repeat;
+  filter: drop-shadow(0 4px 6px oklch(0 0 0 / 0.5));
+  backface-visibility: visible;
 }
 
 .burst-suit {

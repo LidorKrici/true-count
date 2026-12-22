@@ -18,7 +18,6 @@ import { CardBack } from '../ui/CardFace';
 import { Seg } from '../ui/kit';
 import { Card2D, ChipStack3D, Tag, Tally } from '../ui/pieces';
 import { Stage } from '../ui/Stage';
-import { HeroCount } from './Learn';
 import { RampChart, TrayView } from './LessonVisual';
 
 const LEVELS: Placement[] = ['new', 'rules', 'strategy'];
@@ -26,14 +25,6 @@ type Chapter = 'values' | 'running' | 'true' | 'bet';
 const CHAPTERS: Chapter[] = ['values', 'running', 'true', 'bet'];
 
 /** Cards hanging in the air around the headline, each at its own depth. */
-const FLOATERS: { code: string; x: number; y: number; r: number; depth: number; w: number }[] = [
-  { code: 'AS', x: 50, y: 4, r: -18, depth: 0.9, w: 92 },
-  { code: 'KH', x: 86, y: 8, r: 14, depth: 0.5, w: 74 },
-  { code: '5D', x: 74, y: 74, r: -9, depth: 1.2, w: 108 },
-  { code: '10C', x: 94, y: 48, r: 22, depth: 0.35, w: 64 },
-  { code: '6H', x: 46, y: 84, r: 7, depth: 0.7, w: 70 },
-];
-
 const SUIT_ICONS = [SpadeIcon, HeartIcon, DiamondIcon, ClubIcon];
 
 function ChapterVisual({ id }: { id: Chapter }) {
@@ -234,31 +225,17 @@ export function Onboarding() {
         title.addEventListener('pointerleave', () => gsap.to(title, { '--rgb': '0px', duration: 0.6, ease: 'elastic.out(1, 0.4)' }));
       }
 
-      // Floating cards: drift on their own, follow the mouse by depth, scatter on scroll.
-      const floaters = gsap.utils.toArray<HTMLElement>('.floater');
+      // The hero shot: it settles in from a slow push, leans with the pointer, and sinks as the page scrolls.
       if (!reduce) {
-        floaters.forEach((el, i) => {
-          const depth = Number(el.dataset.depth);
-          gsap.from(el, { opacity: 0, scale: 0.6, rotationY: 180, duration: 1.4, ease: 'expo.out', delay: 0.4 + lead + i * 0.12 });
-          gsap.to(el.firstElementChild, { y: `+=${14 + depth * 10}`, rotationZ: `+=${depth * 6}`, duration: 3 + i * 0.6, ease: 'sine.inOut', yoyo: true, repeat: -1 });
-          gsap.to(el, {
-            yPercent: -160 * depth,
-            rotationX: 50 * depth,
-            ease: 'none',
-            scrollTrigger: { trigger: '.welcome-hero', start: 'top top', end: 'bottom top', scrub: true },
-          });
-        });
+        const shot = root.current!.querySelector<HTMLElement>('.hero-backdrop-img')!;
+        gsap.fromTo(shot, { scale: 1.14, opacity: 0 }, { scale: 1.05, opacity: 1, duration: 2.4, ease: 'expo.out', delay: lead });
+        gsap.to(shot, { yPercent: 10, ease: 'none', scrollTrigger: { trigger: '.welcome-hero', start: 'top top', end: 'bottom top', scrub: true } });
         const hero = root.current!.querySelector<HTMLElement>('.welcome-hero')!;
-        const qx = floaters.map((el) => gsap.quickTo(el, 'x', { duration: 1.2, ease: 'power3.out' }));
-        const qy = floaters.map((el) => gsap.quickTo(el, 'y', { duration: 1.2, ease: 'power3.out' }));
+        const qx = gsap.quickTo(shot, 'x', { duration: 1.6, ease: 'power3.out' });
+        const qy = gsap.quickTo(shot, 'y', { duration: 1.6, ease: 'power3.out' });
         hero.addEventListener('pointermove', (e) => {
-          const nx = e.clientX / window.innerWidth - 0.5;
-          const ny = e.clientY / window.innerHeight - 0.5;
-          floaters.forEach((el, i) => {
-            const d = Number(el.dataset.depth);
-            qx[i](nx * -70 * d);
-            qy[i](ny * -50 * d);
-          });
+          qx((e.clientX / window.innerWidth - 0.5) * -22);
+          qy((e.clientY / window.innerHeight - 0.5) * -14);
         });
         // The headline sinks slower than the page: parallax between type and cards.
         gsap.to('.hero-copy', { yPercent: -12, opacity: 0, ease: 'none', scrollTrigger: { trigger: '.welcome-hero', start: 'top top', end: 'bottom 20%', scrub: true } });
@@ -341,14 +318,9 @@ export function Onboarding() {
 
       <section className="welcome-hero">
         <SuitTrail />
-        <div className="floaters" aria-hidden="true">
-          {FLOATERS.map((f) => (
-            <div key={f.code} className="floater" data-depth={f.depth} style={{ left: `${dir === 'rtl' ? 100 - f.x - 6 : f.x}%`, top: `${f.y}%` }}>
-              <div style={{ transform: `rotate(${f.r}deg)` }}>
-                <Card2D card={parseCards([f.code])[0]} w={f.w} />
-              </div>
-            </div>
-          ))}
+        {/* Rendered in Blender (tools/blender/hero.py): a blackjack under the lamp, the casino floor in bokeh. */}
+        <div className="hero-backdrop" aria-hidden="true">
+          <div className="hero-backdrop-img" />
         </div>
 
         <div className="hero-copy">
@@ -370,9 +342,6 @@ export function Onboarding() {
           </div>
         </div>
 
-        <Tilt className="hero-demo glass" max={7}>
-          <HeroCount />
-        </Tilt>
       </section>
 
       <div className="welcome-marquees" aria-hidden="true">

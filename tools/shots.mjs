@@ -81,7 +81,8 @@ for (const [tag, vp] of [['d', DESKTOP], ['m', MOBILE]]) {
         return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'no webgl';
       }));
     }
-    await go(page, '/learn', 2600);
+    // The first-visit shuffle runs about three seconds before the headline settles.
+    await go(page, '/learn', 4200);
     await shot(page, `${id}-01-welcome`);
     for (const [i, frac] of [[2, 1.1], [3, 2.2], [4, 3.4]]) {
       await page.evaluate((y) => window.scrollTo(0, y), Math.round(vp.height * frac));

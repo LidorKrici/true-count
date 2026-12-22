@@ -109,7 +109,6 @@
 }
 
 .felt-text {
-  fill: var(--felt-print);
   font-family: var(--font);
   font-weight: 600;
   font-size: 15px;
@@ -129,7 +128,6 @@
 .felt-line,
 .felt-ring {
   fill: none;
-  stroke: var(--felt-print);
   stroke-width: 2;
 }
 
@@ -139,14 +137,24 @@
 
 /* Shoe: smoked acrylic with the next card waiting in its mouth. */
 .shoe .box-side {
-  background: oklch(0.26 0.014 200 / 0.94);
-  box-shadow: inset 0 0 0 1px oklch(0.45 0.02 200 / 0.6);
+  background:
+    linear-gradient(to bottom, oklch(1 0 0 / 0.14), transparent 22%, transparent 78%, oklch(0 0 0 / 0.35)),
+    linear-gradient(to right, oklch(0.16 0.012 230 / 0.95), oklch(0.24 0.016 220 / 0.92) 50%, oklch(0.14 0.01 230 / 0.95));
+  box-shadow:
+    inset 0 0 0 1px oklch(0.62 0.02 220 / 0.45),
+    inset 0 1px 0 oklch(1 0 0 / 0.35);
 }
 
+/* Smoked acrylic: a dark tint, a glossy streak where the lamp catches it, and a bright polished edge. */
 .shoe .box-top {
-  background: linear-gradient(oklch(0.3 0.015 200 / 0.96), oklch(0.22 0.012 200 / 0.96));
-  box-shadow: inset 0 0 0 1px oklch(0.5 0.02 200 / 0.7);
-  border-radius: 4px;
+  background:
+    linear-gradient(118deg, transparent 18%, oklch(1 0 0 / 0.16) 26%, oklch(1 0 0 / 0.04) 34%, transparent 42%),
+    radial-gradient(ellipse 70% 50% at 50% 30%, oklch(0.32 0.02 220 / 0.9), oklch(0.15 0.012 230 / 0.96));
+  box-shadow:
+    inset 0 0 0 1px oklch(0.75 0.02 220 / 0.5),
+    inset 0 0 0 4px oklch(0.12 0.01 230 / 0.6),
+    inset 0 0 0 5px oklch(0.7 0.02 220 / 0.18);
+  border-radius: 5px;
 }
 
 .shoe-mouth {
@@ -163,14 +171,35 @@
   box-shadow: 0 0 0 1px oklch(0 0 0 / 0.3);
 }
 
+/* Clear acrylic discard holder. */
 .tray-base .box-top {
-  background: oklch(0.7 0.02 200 / 0.16);
-  box-shadow: inset 0 0 0 1.5px oklch(0.9 0.02 200 / 0.4);
-  border-radius: 5px;
+  background:
+    linear-gradient(125deg, transparent 20%, oklch(1 0 0 / 0.14) 30%, transparent 44%),
+    oklch(0.8 0.02 200 / 0.1);
+  box-shadow:
+    inset 0 0 0 1.5px oklch(0.95 0.02 200 / 0.5),
+    inset 0 0 12px oklch(0.9 0.03 200 / 0.12);
+  border-radius: 6px;
 }
 
 .tray-base .box-side {
-  background: oklch(0.9 0.02 200 / 0.3);
+  background: linear-gradient(to bottom, oklch(1 0 0 / 0.5), oklch(0.85 0.02 200 / 0.22));
+}
+
+.rack .box-side {
+  background: linear-gradient(to bottom, oklch(0.24 0.03 45), oklch(0.13 0.02 40));
+}
+
+.rack .box-top {
+  padding: 0;
+  background: none;
+}
+
+.rack-img {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  background: url('/tex/rack.webp') center / 100% 100% no-repeat;
 }
 
 .tray-stack .box-side {

@@ -115,6 +115,13 @@ export function ChipStack3D({ chips, x, y, size = 46, from = 'player', delay = 0
           delay: delay + k * 0.055,
           ease: 'land',
         });
+        // The landing rattle: the chip rocks on the one below and settles flat.
+        const s = k % 2 ? 1 : -1;
+        gsap.fromTo(
+          el,
+          { rotationX: 9 * s, rotationY: -6 * s },
+          { rotationX: 0, rotationY: 0, duration: 0.7, ease: 'elastic.out(1.1, 0.28)', delay: delay + k * 0.055 + 0.5, immediateRender: false },
+        );
       });
     },
     { dependencies: [chips.length], scope: root },
@@ -136,7 +143,7 @@ export function ChipStack3D({ chips, x, y, size = 46, from = 'player', delay = 0
     <div ref={root} className="chip3-stack" style={{ position: 'absolute', left: 0, top: 0, width: size, height: size, transformStyle: 'preserve-3d' }}>
       <div className="chip3-shadow" />
       {chips.map((v, i) => (
-        <div key={i} className="chip3" style={{ '--cs': `${size}px`, '--edge': EDGE[v] } as CSSProperties}>
+        <div key={i} className="chip3" data-v={v} style={{ '--cs': `${size}px`, '--edge': EDGE[v] } as CSSProperties}>
           <div className="chip3-edge" style={{ transform: 'translateZ(-4px)' }} />
           <div className="chip3-edge" style={{ transform: 'translateZ(-2.6px)' }} />
           <div className="chip3-edge" style={{ transform: 'translateZ(-1.3px)' }} />

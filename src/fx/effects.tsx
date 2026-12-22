@@ -235,13 +235,14 @@ export function burst(x: number, y: number, { count = 26, power = 1 } = {}) {
   const layer = document.createElement('div');
   layer.className = 'burst';
   document.body.appendChild(layer);
-  const colours = ['var(--accent)', 'var(--pos)', 'var(--neg)', 'var(--stock)'];
+  // The same Blender-rendered chips that sit in the rack.
+  const chips = ['5', '25', '100', '500', '25', '2.5'];
   const glyphs = ['\u2660', '\u2665', '\u2666', '\u2663'];
   for (let i = 0; i < count; i++) {
     const el = document.createElement('span');
     const chip = i % 3 !== 0;
     el.className = chip ? 'burst-chip' : 'burst-suit';
-    if (chip) el.style.setProperty('--c', colours[i % colours.length]);
+    if (chip) el.style.backgroundImage = `url(${import.meta.env.BASE_URL}tex/chips/chip-${chips[i % chips.length]}.webp)`;
     else el.textContent = glyphs[i % 4];
     el.style.left = `${x}px`;
     el.style.top = `${y}px`;
