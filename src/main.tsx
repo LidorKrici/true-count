@@ -44,7 +44,22 @@ async function boot() {
   void initCloud();
   void initNative();
   // Inside the app the files already ship in the APK; a service worker would only serve stale copies after an update.
-  if (import.meta.env.PROD && !isNative) registerSW({ immediate: true });
+  if (import.meta.env.PROD && !isNative) {
+    registerSW({
+      immediate: true,
+      // The browser only looks for a new service worker on navigation, so a tab or home-screen app left
+      // open would keep the old build for days. Ask again whenever it comes back to the front, and hourly.
+      // autoUpdate then activates the new worker and reloads the page on its own.
+      onRegisteredSW(_url, reg) {
+        if (!reg) return;
+        const check = () => {
+          if (navigator.onLine && document.visibilityState === 'visible') void reg.update().catch(() => {});
+        };
+        document.addEventListener('visibilitychange', check);
+        setInterval(check, 60 * 60 * 1000);
+      },
+    });
+  }
 }
 
 void boot();

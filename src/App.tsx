@@ -30,7 +30,7 @@ function Nav({ section }: { section: string }) {
     <nav className="nav" aria-label={BRAND.name}>
       <a className="nav-brand" href={href('/learn')}>
         <SuitMorph size={26} />
-        <span className="display nav-brand-name">{BRAND.name}</span>
+        <span className="display nav-brand-name" lang="en" dir="ltr">{BRAND.name}</span>
       </a>
       {TABS.map(({ path, icon: Icon, key }) => {
         const current = section === path.slice(1) || (key === 'learn' && section === 'lesson');

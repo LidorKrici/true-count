@@ -311,7 +311,7 @@ export function Onboarding() {
       <header className="welcome-bar">
         <span className="welcome-brand">
           <SuitMorph size={30} />
-          <span className="display">{BRAND.name}</span>
+          <span className="display" lang="en" dir="ltr">{BRAND.name}</span>
         </span>
         <Seg label={w.language} value={locale} onChange={changeLocale} options={LOCALES.map((l) => ({ value: l.code, label: l.name }))} />
       </header>

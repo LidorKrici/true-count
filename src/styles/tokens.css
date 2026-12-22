@@ -128,6 +128,11 @@ h1,
   --display: 'Heebo Variable', 'IBM Plex Sans Hebrew', sans-serif;
 }
 
+/* Latin islands inside a Hebrew page (the wordmark) keep the Latin signage face. */
+:lang(he) [lang='en'] {
+  --display: 'Big Shoulders Display Variable', sans-serif;
+}
+
 :lang(he) h1,
 :lang(he) .display {
   font-weight: 850;
