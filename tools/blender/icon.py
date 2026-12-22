@@ -1,7 +1,7 @@
 # The app icon: an ace of spades with a black-and-gold chip leaning on it, lit
 # by the table lamp on dark felt. The subject stays inside the middle 70% so the
 # same image works as a maskable icon.
-#   blender -b -P tools/blender/icon.py -- <texture dir> <card png dir> <out.png>
+#   blender -b -P tools/blender/icon.py -- <texture dir> <card png dir> <out.png> [lens mm]
 import math
 import os
 import sys
@@ -10,7 +10,11 @@ sys.path.insert(0, os.path.dirname(__file__))
 import bpy  # noqa: E402
 import lib  # noqa: E402
 
-TEX, CARDS, OUT = sys.argv[sys.argv.index('--') + 1 :][:3]
+ARGS = sys.argv[sys.argv.index('--') + 1 :]
+TEX, CARDS, OUT = ARGS[:3]
+# Optional 4th argument: lens in mm. 85 frames the subject tight (legacy icon); ~56 leaves the
+# margin an Android adaptive icon crops away (only the middle 66% is guaranteed visible).
+LENS = float(ARGS[3]) if len(ARGS) > 3 else 85
 scene = lib.setup(samples=256, transparent=False, size=(1024, 1024))
 scene.world.node_tree.nodes['Background'].inputs['Color'].default_value = (0.003, 0.004, 0.006, 1)
 
@@ -38,7 +42,7 @@ lamp.location = (-0.05, 0.08, 0.45)
 lamp.rotation_euler = (math.radians(-12), math.radians(-6), 0)
 
 cam_data = bpy.data.cameras.new('cam')
-cam_data.lens = 85
+cam_data.lens = LENS
 cam = lib.link(bpy.data.objects.new('cam', cam_data))
 cam.location = (0.0, -0.2, 0.26)
 target = (0.004, -0.004, 0.0)

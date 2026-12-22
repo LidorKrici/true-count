@@ -38,6 +38,12 @@
 
 /* ---------- Cursor ---------- */
 
+/* Only a real mouse gets the custom cursor; on touch screens it would sit stranded in a corner. */
+html:not(.has-cursor) .cursor-dot,
+html:not(.has-cursor) .cursor-ring {
+  display: none;
+}
+
 .cursor-dot,
 .cursor-ring {
   position: fixed;

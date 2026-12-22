@@ -17,6 +17,7 @@ import { App } from './App';
 import { detectLocale, loadLocale } from './i18n';
 import './lib/motion';
 import { unlockAudio } from './fx/sound';
+import { initNative, isNative } from './native';
 import { initCloud } from './state/cloud';
 import { useSettings } from './state/settings';
 import './styles/tokens.css';
@@ -41,7 +42,9 @@ async function boot() {
 
   unlockAudio();
   void initCloud();
-  if (import.meta.env.PROD) registerSW({ immediate: true });
+  void initNative();
+  // Inside the app the files already ship in the APK; a service worker would only serve stale copies after an update.
+  if (import.meta.env.PROD && !isNative) registerSW({ immediate: true });
 }
 
 void boot();
