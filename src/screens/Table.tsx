@@ -158,12 +158,11 @@ const railArc = (grow: number, sweep: 0 | 1, from: 'left' | 'right') => {
 };
 const RAIL_BAND = `${railArc(RAIL.width, 0, 'left')} ${railArc(0, 1, 'right')} Z`;
 // Above the curve the rail runs straight up the sides, so the table reads as one U-shaped piece.
-const SIDE_TOP = -320;
+const SIDE_TOP = -620;
 const railSide = (x0: number, x1: number) => `M ${x0} ${SIDE_TOP} L ${x1} ${SIDE_TOP} L ${x1} ${RAIL.cy} L ${x0} ${RAIL.cy} Z`;
 const RAIL_L = RAIL.cx - RAIL.rx - RAIL.width;
 const RAIL_R = RAIL.cx + RAIL.rx + RAIL.width;
 const RAIL_SIDES = `${railSide(RAIL_L, RAIL.cx - RAIL.rx)} ${railSide(RAIL.cx + RAIL.rx, RAIL_R)}`;
-const sideLine = (inset: number) => `M ${RAIL_L + inset} ${SIDE_TOP} L ${RAIL_L + inset} ${RAIL.cy} M ${RAIL_R - inset} ${SIDE_TOP} L ${RAIL_R - inset} ${RAIL.cy}`;
 const OUTSIDE = `M -700 ${SIDE_TOP} L ${RAIL_L} ${SIDE_TOP} L ${RAIL_L} ${RAIL.cy} L -700 ${RAIL.cy} Z M ${RAIL_R} ${SIDE_TOP} L 1340 ${SIDE_TOP} L 1340 ${RAIL.cy} L ${RAIL_R} ${RAIL.cy} Z M -700 ${RAIL.cy} L ${RAIL.cx - RAIL.rx - RAIL.width} ${RAIL.cy} A ${RAIL.rx + RAIL.width} ${RAIL.ry + RAIL.width} 0 0 0 ${RAIL.cx + RAIL.rx + RAIL.width} ${RAIL.cy} L 1340 ${RAIL.cy} L 1340 1400 L -700 1400 Z`;
 
 function TableRail() {
@@ -177,24 +176,8 @@ function TableRail() {
           <path d={`${RAIL_BAND} ${RAIL_SIDES}`} />
         </svg>
       ))}
-      <svg className="rail rail-top" viewBox={`0 0 ${W} ${H}`} style={{ transform: 'translateZ(14px)' }} aria-hidden="true">
-        <defs>
-          {/* Real leather grain (Poly Haven, CC0), shaded by the lamp above the table. */}
-          <pattern id="leather-grain" patternUnits="userSpaceOnUse" width="150" height="150">
-            <image href={`${import.meta.env.BASE_URL}tex/leather.jpg`} width="150" height="150" />
-          </pattern>
-          <radialGradient id="leather" cx="50%" cy="30%" r="80%">
-            <stop offset="0%" stopColor="oklch(0.08 0.02 40)" stopOpacity="0.15" />
-            <stop offset="55%" stopColor="oklch(0.08 0.02 40)" stopOpacity="0.5" />
-            <stop offset="100%" stopColor="oklch(0.06 0.02 40)" stopOpacity="0.82" />
-          </radialGradient>
-        </defs>
-        <path d={`${RAIL_BAND} ${RAIL_SIDES}`} fill="oklch(0.22 0.03 45)" />
-        <path d={`${RAIL_BAND} ${RAIL_SIDES}`} fill="url(#leather-grain)" />
-        <path d={`${RAIL_BAND} ${RAIL_SIDES}`} fill="url(#leather)" />
-        <path className="rail-stitch" d={`${railArc(RAIL.width * 0.5, 0, 'left')} ${sideLine(RAIL.width * 0.5)}`} />
-        <path className="rail-shine" d={`${railArc(RAIL.width * 0.22, 0, 'left')} ${sideLine(RAIL.width * 0.78)}`} />
-      </svg>
+      {/* Padded leather and a lacquered chip rail, path-traced in Blender (tools/blender/table.py). */}
+      <img className="rail-top" src={`${import.meta.env.BASE_URL}tex/rail.webp`} alt="" decoding="async" draggable={false} />
     </>
   );
 }

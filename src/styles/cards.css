@@ -791,3 +791,90 @@
 .tally-sm .tally-cell {
   border-radius: 3px;
 }
+
+/* ---------- Chips: clay chips path-traced in Blender (tools/blender/chips.py) ---------- */
+
+.chip {
+  background: var(--chip-img) center / 100% 100% no-repeat;
+  box-shadow: none;
+  filter: drop-shadow(0 calc(var(--cs, 52px) * 0.03) calc(var(--cs, 52px) * 0.04) oklch(0 0 0 / 0.45));
+}
+
+.chip::before {
+  display: none;
+}
+
+.chip-value {
+  text-shadow: 0 1px 1px oklch(0 0 0 / 0.45);
+}
+
+.chip3 .chip {
+  filter: none;
+}
+
+.chip[data-v='2.5'] {
+  --chip-img: url('/tex/chips/chip-2.5.webp');
+}
+.chip[data-v='5'] {
+  --chip-img: url('/tex/chips/chip-5.webp');
+}
+.chip[data-v='25'] {
+  --chip-img: url('/tex/chips/chip-25.webp');
+}
+.chip[data-v='100'] {
+  --chip-img: url('/tex/chips/chip-100.webp');
+}
+.chip[data-v='500'] {
+  --chip-img: url('/tex/chips/chip-500.webp');
+}
+
+/* ---------- Card faces: printed artwork (Vector Playing Cards, public domain) ---------- */
+
+.cf-img {
+  background-color: oklch(0.975 0.008 90);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+
+/* Warm the bright white of the artwork towards card stock, and let the lamp fall across it. */
+.cf-img::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(160deg, oklch(0.99 0.02 90), oklch(0.93 0.02 80));
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+/* ---------- Card back: a fine diamond lattice, the way casino decks print it ---------- */
+
+.cb {
+  background: oklch(0.96 0.01 90);
+  box-shadow: inset 0 0 0 0.06em oklch(0.8 0.01 90);
+}
+
+.cb::before {
+  inset: 0.48em;
+  border-radius: 0.3em;
+  background:
+    repeating-linear-gradient(45deg, transparent 0 0.3em, oklch(0.66 0.12 28 / 0.5) 0.3em 0.36em),
+    repeating-linear-gradient(-45deg, transparent 0 0.3em, oklch(0.66 0.12 28 / 0.5) 0.3em 0.36em),
+    radial-gradient(ellipse 80% 60% at 50% 42%, oklch(0.44 0.15 24), oklch(0.3 0.11 20));
+  box-shadow:
+    inset 0 0 0 0.1em oklch(0.82 0.1 80 / 0.85),
+    inset 0 0 0 0.3em oklch(0.3 0.11 20),
+    inset 0 0 0 0.36em oklch(0.82 0.1 80 / 0.45);
+}
+
+.cb-medal {
+  width: 3em;
+  height: 3em;
+  background: radial-gradient(circle at 40% 32%, oklch(0.4 0.13 22), oklch(0.25 0.09 20));
+  box-shadow:
+    0 0 0 0.1em oklch(0.82 0.1 80 / 0.9),
+    0 0 0 0.3em oklch(0.3 0.11 20),
+    0 0 0 0.36em oklch(0.82 0.1 80 / 0.5);
+  color: oklch(0.88 0.09 84);
+  font-size: 0.95em;
+}
