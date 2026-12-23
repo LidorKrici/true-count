@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Card } from '../engine/cards';
 import { sfx } from '../fx/sound';
 import { gsap, reducedMotion } from '../lib/motion';
@@ -82,6 +83,12 @@ const CARD_REST = 0.004;
 const CARD_STEP = 0.005;
 const CHIP_T = 0.042;
 
+/** Props modelled in Blender (tools/blender/models.py); the boxes drawn here stand in until it loads. */
+const PROPS_URL = `${import.meta.env.BASE_URL}models/props.glb`;
+// The shoe's card well, as modelled: the floor slopes down to the mouth.
+const SHOE_SLOPE = 0.225;
+const shoeFloor = (z: number) => 0.6 - SHOE_SLOPE * (z + 0.68) - 0.06;
+
 // ---------- Geometry ----------
 
 function cardShape(): THREE.Shape {
@@ -157,6 +164,9 @@ export class TableWorld {
   private print: THREE.Mesh;
   private printKey = '';
   private tray: THREE.Mesh;
+  private shoeParts: { group: THREE.Group; stand: THREE.Mesh[]; next: THREE.Mesh } | null = null;
+  private trayParts: { group: THREE.Group; stand: THREE.Mesh[] } | null = null;
+  private disposed = false;
   private shuffling = false;
   private activeUntil = 0;
   private lastDraw = 0;
@@ -201,6 +211,49 @@ export class TableWorld {
 
     gsap.ticker.add(this.tick);
     this.kick(3);
+    this.loadProps();
+  }
+
+  /** Swap the stand-in shoe and tray for the Blender models once they arrive. */
+  private loadProps() {
+    new GLTFLoader().load(
+      PROPS_URL,
+      (gltf) => {
+        if (this.disposed) return;
+        const take = (name: string, into: THREE.Group, stand: THREE.Mesh[]) => {
+          const node = gltf.scene.getObjectByName(name);
+          if (!node) return false;
+          node.position.set(0, 0, 0);
+          node.rotation.set(0, 0, 0);
+          node.traverse((o) => {
+            const m = o as THREE.Mesh;
+            if (!m.isMesh) return;
+            const mat = m.material as THREE.MeshStandardMaterial;
+            m.castShadow = !mat.transparent;
+            m.receiveShadow = true;
+            if (mat.transparent) mat.depthWrite = false;
+            this.disposables.push(m.geometry, mat);
+            if (mat.map) this.disposables.push(mat.map);
+          });
+          // The stand-ins' geometry is already on the disposables list.
+          stand.forEach((m) => m.removeFromParent());
+          into.add(node);
+          return true;
+        };
+        if (this.shoeParts && take('Shoe', this.shoeParts.group, this.shoeParts.stand)) {
+          // The top card now lies on the well floor instead of on a lid.
+          const z = 0.12;
+          this.shoeParts.next.position.set(0, shoeFloor(z) + 0.006, z);
+          this.shoeParts.next.rotation.x = Math.atan(SHOE_SLOPE);
+        }
+        if (this.trayParts) take('Tray', this.trayParts.group, this.trayParts.stand);
+        this.kick(0.5);
+      },
+      undefined,
+      () => {
+        /* Offline with nothing cached: the stand-ins stay. */
+      },
+    );
   }
 
   // ---------- Scene ----------
@@ -308,6 +361,7 @@ export class TableWorld {
     plate.position.set(0, 0.03, 0.74);
     g.add(box, plate, next);
     this.scene.add(g);
+    this.shoeParts = { group: g, stand: [box, plate], next };
     this.disposables.push(box.geometry, glass, plate.geometry, plate.material as THREE.Material);
   }
 
@@ -327,6 +381,7 @@ export class TableWorld {
     stack.visible = false;
     g.add(base, stack);
     this.scene.add(g);
+    this.trayParts = { group: g, stand: [base] };
     this.disposables.push(base.geometry, glass, stack.geometry, pageMat, topMat);
     return stack;
   }
@@ -763,6 +818,7 @@ export class TableWorld {
   }
 
   dispose() {
+    this.disposed = true;
     gsap.ticker.remove(this.tick);
     for (const o of this.cards.values()) this.removeCard(o);
     for (const o of this.stacks.values()) this.dropStack(o);
