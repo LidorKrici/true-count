@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { Card } from '../engine/cards';
 import { sfx } from '../fx/sound';
 import { gsap, reducedMotion } from '../lib/motion';
@@ -83,8 +84,15 @@ const CARD_REST = 0.004;
 const CARD_STEP = 0.005;
 const CHIP_T = 0.042;
 
-/** Props modelled in Blender (tools/blender/models.py); the boxes drawn here stand in until it loads. */
-const PROPS_URL = `${import.meta.env.BASE_URL}models/props.glb`;
+/**
+  The table modelled in Blender (tools/blender/models.py): rail, chip rack, shoe
+  and tray. The simple shapes drawn here stand in until it loads. The cloth stays
+  in code (it carries the printed layout) and gets the occlusion Blender baked
+  onto it, mapped over the area below.
+*/
+const MODEL_URL = `${import.meta.env.BASE_URL}models/table.glb`;
+const CLOTH_AO_URL = `${import.meta.env.BASE_URL}models/cloth-ao.webp`;
+const CLOTH_AO = { x0: -4.4, x1: 4.4, z0: -5, z1: 3.4 };
 // The shoe's card well, as modelled: the floor slopes down to the mouth.
 const SHOE_SLOPE = 0.225;
 const shoeFloor = (z: number) => 0.6 - SHOE_SLOPE * (z + 0.68) - 0.06;
@@ -166,6 +174,9 @@ export class TableWorld {
   private tray: THREE.Mesh;
   private shoeParts: { group: THREE.Group; stand: THREE.Mesh[]; next: THREE.Mesh } | null = null;
   private trayParts: { group: THREE.Group; stand: THREE.Mesh[] } | null = null;
+  private rackParts: { group: THREE.Group; stand: THREE.Mesh[] } | null = null;
+  private railParts: THREE.Mesh[] = [];
+  private cloth: THREE.Mesh | null = null;
   private disposed = false;
   private shuffling = false;
   private activeUntil = 0;
@@ -214,13 +225,35 @@ export class TableWorld {
     this.loadProps();
   }
 
-  /** Swap the stand-in shoe and tray for the Blender models once they arrive. */
+  /** Swap the stand-ins for the Blender models once they arrive. */
   private loadProps() {
-    new GLTFLoader().load(
-      PROPS_URL,
+    new THREE.TextureLoader().load(CLOTH_AO_URL, (t) => {
+      if (this.disposed || !this.cloth) return t.dispose();
+      const mat = this.cloth.material as THREE.MeshStandardMaterial;
+      const geo = this.cloth.geometry;
+      const pos = geo.attributes.position;
+      const uv = new Float32Array(pos.count * 2);
+      const { x0, x1, z0, z1 } = CLOTH_AO;
+      for (let i = 0; i < pos.count; i++) {
+        uv[i * 2] = (pos.getX(i) - x0) / (x1 - x0);
+        uv[i * 2 + 1] = (z1 - pos.getZ(i)) / (z1 - z0);
+      }
+      geo.setAttribute('uv1', new THREE.BufferAttribute(uv, 2));
+      t.channel = 1;
+      mat.aoMap = t;
+      mat.aoMapIntensity = 1;
+      mat.needsUpdate = true;
+      this.disposables.push(t);
+      this.kick(0.3);
+    });
+
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    loader.load(
+      MODEL_URL,
       (gltf) => {
         if (this.disposed) return;
-        const take = (name: string, into: THREE.Group, stand: THREE.Mesh[]) => {
+        const take = (name: string, into: THREE.Object3D, stand: THREE.Object3D[]) => {
           const node = gltf.scene.getObjectByName(name);
           if (!node) return false;
           node.position.set(0, 0, 0);
@@ -233,7 +266,7 @@ export class TableWorld {
             m.receiveShadow = true;
             if (mat.transparent) mat.depthWrite = false;
             this.disposables.push(m.geometry, mat);
-            if (mat.map) this.disposables.push(mat.map);
+            for (const t of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap]) if (t) this.disposables.push(t);
           });
           // The stand-ins' geometry is already on the disposables list.
           stand.forEach((m) => m.removeFromParent());
@@ -247,6 +280,8 @@ export class TableWorld {
           this.shoeParts.next.rotation.x = Math.atan(SHOE_SLOPE);
         }
         if (this.trayParts) take('Tray', this.trayParts.group, this.trayParts.stand);
+        if (this.rackParts) take('Rack', this.rackParts.group, this.rackParts.stand);
+        take('Table', this.scene, this.railParts);
         this.kick(0.5);
       },
       undefined,
@@ -290,6 +325,7 @@ export class TableWorld {
     const clothMesh = new THREE.Mesh(clothGeo, clothMat);
     clothMesh.receiveShadow = true;
     this.scene.add(clothMesh);
+    this.cloth = clothMesh;
 
     // The wooden body under the cloth, seen at the near edge.
     const outer = flat(RAIL.rx + 0.62, RAIL.rz + 0.62);
@@ -337,6 +373,7 @@ export class TableWorld {
     );
     bead.position.y = 0.012;
     this.scene.add(bead);
+    this.railParts = [body, rail, bead];
 
     this.disposables.push(clothGeo, clothMat, bodyGeo, bodyMat, railGeo, railMat, grain, bead.geometry, bead.material as THREE.Material);
   }
@@ -395,6 +432,7 @@ export class TableWorld {
     tray.castShadow = true;
     tray.receiveShadow = true;
     g.add(tray);
+    const stand: THREE.Mesh[] = [tray];
     const values = [500, 100, 100, 25, 25, 25, 5, 5];
     values.forEach((v, i) => {
       const side = chipSideTexture(v).clone();
@@ -408,9 +446,11 @@ export class TableWorld {
       tube.position.set(-1.12 + i * 0.32, 0.17, 0);
       tube.castShadow = true;
       g.add(tube);
+      stand.push(tube);
       this.disposables.push(tube.geometry, sideMat, side);
     });
     this.scene.add(g);
+    this.rackParts = { group: g, stand };
     this.disposables.push(tray.geometry, wood);
   }
 

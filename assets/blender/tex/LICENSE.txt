@@ -1,0 +1,2 @@
+Downscaled copies of CC0 scans from Poly Haven (polyhaven.com): brown_leather, dark_wood.
+Used by tools/blender/models.py.
